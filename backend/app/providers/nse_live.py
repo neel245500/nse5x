@@ -32,12 +32,18 @@ class NseLiveProvider(MarketDataProvider):
     mode = "LIVE"
     name = "nse-live"
 
-    def __init__(self, timeout: float = 12.0):
+    def __init__(self, timeout: float = 6.0):
         self.timeout = timeout
-        self.headers = {"User-Agent": DEFAULT_UA}
+        self.headers = {"User-Agent": DEFAULT_UA, "Accept": "*/*"}
         self._crumb_lock = threading.Lock()
         self._client: Optional[httpx.Client] = None
         self._crumb: Optional[str] = None
+        self._quote_client = httpx.Client(
+            headers=self.headers,
+            timeout=timeout,
+            limits=httpx.Limits(max_keepalive_connections=50, max_connections=60),
+            follow_redirects=True,
+        )
 
     def _get_yfinance_client(self) -> tuple[httpx.Client, str]:
         with self._crumb_lock:
@@ -152,12 +158,8 @@ class NseLiveProvider(MarketDataProvider):
 
     # --- Live quotes ---------------------------------------------------------------------------
     def fetch_quotes(self, symbols: list[str], as_of: datetime) -> dict[str, Quote]:
-        """Fetch live quotes from Yahoo Finance v8 chart feed (ultra-fast, unblocked & reliable)."""
+        """Fetch live quotes from Yahoo Finance v8 chart feed (ultra-fast, unblocked & pooled)."""
         out: dict[str, Quote] = {}
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "*/*",
-        }
         unique_syms = list(dict.fromkeys(symbols))
 
         def fetch_single(sym: str) -> Optional[Quote]:
@@ -168,7 +170,7 @@ class NseLiveProvider(MarketDataProvider):
             ]
             for url in urls:
                 try:
-                    r = httpx.get(url, headers=headers, timeout=5.0, follow_redirects=True)
+                    r = self._quote_client.get(url)
                     if r.status_code == 200:
                         data = r.json()
                         res = data.get("chart", {}).get("result")
@@ -199,7 +201,7 @@ class NseLiveProvider(MarketDataProvider):
                     continue
             return None
 
-        with ThreadPoolExecutor(max_workers=25) as pool:
+        with ThreadPoolExecutor(max_workers=30) as pool:
             futures = {pool.submit(fetch_single, sym): sym for sym in unique_syms}
             for fut in as_completed(futures):
                 q = fut.result()

@@ -101,12 +101,15 @@ def _get_scanner_rows(request: Request) -> list[dict]:
         try:
             with sf() as s:
                 run = s.query(ScanRun).filter(ScanRun.ok == True).order_by(ScanRun.id.desc()).first()
-                if run:
-                    snaps = s.query(Snapshot).filter(Snapshot.scan_id == run.id).all()
-                    loaded = []
-                    for sp in snaps:
-                        info = NSE_500_COMPANIES.get(sp.symbol, {})
-                        name = info.get("name", sp.symbol)
+                if run and run.started_at:
+                    started_utc = run.started_at.replace(tzinfo=timezone.utc) if run.started_at.tzinfo is None else run.started_at
+                    # Only accept snapshot if taken within the last 24 hours
+                    if (datetime.now(timezone.utc) - started_utc).total_seconds() < 86400:
+                        snaps = s.query(Snapshot).filter(Snapshot.scan_id == run.id).all()
+                        loaded = []
+                        for sp in snaps:
+                            info = NSE_500_COMPANIES.get(sp.symbol, {})
+                            name = info.get("name", sp.symbol)
                         pc = sp.prev_close or sp.ltp or 100.0
                         ltp = sp.ltp or pc
                         chg = sp.change_pct
@@ -340,25 +343,33 @@ def get_volume_shockers(
     raw_rows = _get_scanner_rows(request)
 
     shockers = []
+    candidates = []
     for r in raw_rows:
         ltp = r.get("ltp") or 0.0
-        ratio = r.get("spike_ratio")
+        ratio = r.get("spike_ratio") or 0.0
         vol = r.get("actual_volume") or 0.0
-        exp = r.get("expected_cum") or (vol / (ratio or 1.0))
-        if ltp >= min_price and ratio is not None and ratio >= min_multiplier:
-            shockers.append({
-                "symbol": r.get("symbol"),
-                "name": r.get("name"),
-                "ltp": ltp,
-                "change_pct": r.get("change_pct") or 0.0,
-                "current_volume": int(vol),
-                "baseline_volume": int(exp),
-                "surge_multiplier": round(ratio, 2),
-                "turnover_cr": round((ltp * vol) / 10000000.0, 2),
-                "is_bullish": (r.get("change_pct") or 0.0) >= 0,
-                "vol_trend": r.get("vol_trend", "EXPANDING 🚀"),
-                "detected_at": now_ist().strftime("%H:%M:%S IST"),
-            })
+        exp = r.get("expected_cum") or (vol / max(0.1, ratio or 1.0))
+        item = {
+            "symbol": r.get("symbol"),
+            "name": r.get("name"),
+            "ltp": ltp,
+            "change_pct": r.get("change_pct") or 0.0,
+            "current_volume": int(vol),
+            "baseline_volume": int(exp),
+            "surge_multiplier": round(ratio, 2),
+            "turnover_cr": round((ltp * vol) / 10000000.0, 2),
+            "is_bullish": (r.get("change_pct") or 0.0) >= 0,
+            "vol_trend": r.get("vol_trend", "EXPANDING 🚀"),
+            "detected_at": now_ist().strftime("%H:%M:%S IST"),
+        }
+        if ltp >= min_price and ratio >= min_multiplier:
+            shockers.append(item)
+        elif ltp >= min_price and vol > 0:
+            candidates.append(item)
+
+    if not shockers and candidates:
+        candidates.sort(key=lambda x: (x["surge_multiplier"], x["current_volume"]), reverse=True)
+        shockers = candidates[:limit]
 
     shockers.sort(key=lambda x: x["surge_multiplier"], reverse=True)
     results = shockers[:limit]
