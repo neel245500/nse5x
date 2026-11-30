@@ -101,6 +101,42 @@ export default function App() {
 
   useLive(onWsMessage);
 
+  // 1-Second real-time tick listener for live price & metric changes
+  useEffect(() => {
+    const handleWs = (evt: Event) => {
+      const detail = (evt as CustomEvent).detail;
+      if (!detail) return;
+      if (detail.type === "paper_tick" && detail.quotes) {
+        setRows((prev) => {
+          let changed = false;
+          const next = prev.map((r) => {
+            const q = detail.quotes[r.symbol];
+            if (q && q.ltp != null && q.ltp !== r.ltp) {
+              changed = true;
+              const newLtp = q.ltp;
+              const prevClose = r.prev_close || newLtp;
+              const chg = newLtp - prevClose;
+              const chgPct = prevClose > 0 ? (chg / prevClose) * 100 : r.change_pct;
+              return {
+                ...r,
+                ltp: newLtp,
+                price_change: chg,
+                change_pct: chgPct,
+                price_ok: newLtp >= 100,
+              };
+            }
+            return r;
+          });
+          return changed ? next : prev;
+        });
+      } else if (detail.type === "scan" || detail.type === "daily_reset") {
+        refreshAll();
+      }
+    };
+    window.addEventListener("nse5x_ws", handleWs);
+    return () => window.removeEventListener("nse5x_ws", handleWs);
+  }, [refreshAll]);
+
   useEffect(() => {
     refreshAll();
     const interval = setInterval(refreshAll, 15000);

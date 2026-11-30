@@ -889,9 +889,17 @@ class Scanner:
             if opt_sym and opt_sym not in symbols_to_fetch:
                 symbols_to_fetch.append(opt_sym)
 
-        # Include top 5 candidates from rows for live ticker
+        # Include top 25 high-conviction & active candidates from rows for 1-second live ticker
         if hasattr(self, "rows") and self.rows:
-            for s_sym in list(self.rows.keys())[:5]:
+            sorted_syms = sorted(
+                self.rows.keys(),
+                key=lambda s: (
+                    1 if self.rows[s].get("all_passed") else 0,
+                    float(self.rows[s].get("spike_ratio") or 0.0)
+                ),
+                reverse=True,
+            )
+            for s_sym in sorted_syms[:25]:
                 if s_sym not in symbols_to_fetch:
                     symbols_to_fetch.append(s_sym)
 
