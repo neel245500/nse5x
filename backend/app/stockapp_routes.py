@@ -2192,3 +2192,44 @@ def send_telegram_pullback_alert(payload: SendPullbackAlertPayload, request: Req
     ok = send_telegram(tok, chat, text)
     return {"ok": ok, "symbol": sym, "telegram_sent": ok}
 
+
+
+# ----------------------------------------------------------------
+# 23. VOLUME PULLBACK AUTO-TELEGRAM BOT CONTROL & STATUS
+# ----------------------------------------------------------------
+@router.get("/api/stocks/pullback-bot/status")
+def get_pullback_bot_status(request: Request):
+    from .volume_pullback_bot import pullback_bot
+    sc_state = _get_scanner_state(request)
+    sf = sc_state.get("sf")
+    raw_rows = _get_scanner_rows(request)
+    if raw_rows and pullback_bot.enabled:
+        pullback_bot.evaluate_market_ticks(raw_rows, sf)
+    return pullback_bot.get_status()
+
+
+class TogglePullbackBotPayload(BaseModel):
+    enabled: Optional[bool] = None
+
+@router.post("/api/stocks/pullback-bot/toggle")
+def toggle_pullback_bot(payload: TogglePullbackBotPayload):
+    from .volume_pullback_bot import pullback_bot
+    new_state = pullback_bot.toggle(payload.enabled)
+    return {"ok": True, "enabled": new_state}
+
+
+@router.post("/api/stocks/pullback-bot/toggle-paper")
+def toggle_pullback_paper(payload: TogglePullbackBotPayload):
+    from .volume_pullback_bot import pullback_bot
+    new_state = pullback_bot.toggle_paper_trade(payload.enabled)
+    return {"ok": True, "auto_paper_trade": new_state}
+
+
+@router.post("/api/stocks/pullback-bot/eval-now")
+def eval_pullback_bot_now(request: Request):
+    from .volume_pullback_bot import pullback_bot
+    sc_state = _get_scanner_state(request)
+    sf = sc_state.get("sf")
+    raw_rows = _get_scanner_rows(request)
+    pullback_bot.evaluate_market_ticks(raw_rows, sf)
+    return pullback_bot.get_status()

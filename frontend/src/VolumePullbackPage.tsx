@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { 
   Target, 
   Send, 
@@ -6,16 +6,24 @@ import {
   Flame, 
   ArrowUpRight, 
   CheckCircle2, 
-  RefreshCw,
-  ShieldCheck,
-  Zap,
-  Info,
-  TrendingDown,
-  Lock,
-  ChevronDown,
-  ChevronUp,
-  LayoutGrid,
-  Table as TableIcon
+  RefreshCw, 
+  ShieldCheck, 
+  Zap, 
+  Info, 
+  TrendingDown, 
+  Lock, 
+  ChevronDown, 
+  ChevronUp, 
+  LayoutGrid, 
+  Table as TableIcon,
+  Volume2,
+  VolumeX,
+  Bot,
+  Play,
+  Pause,
+  Layers,
+  Clock,
+  Sparkles
 } from "lucide-react";
 
 interface Props {
@@ -36,18 +44,78 @@ export default function VolumePullbackPage({ isDark, onSelectStock }: Props) {
   const [filterType, setFilterType] = useState<"ALL" | "READY" | "EXPANDING" | "DEEP">("ALL");
   const [viewMode, setViewMode] = useState<"GRID" | "TABLE">("GRID");
   const [showCheatsheet, setShowCheatsheet] = useState(false);
+  const [showBotDrawer, setShowBotDrawer] = useState(false);
   const [sentAlerts, setSentAlerts] = useState<Record<string, boolean>>({});
   const [sendingAlert, setSendingAlert] = useState<string | null>(null);
   const [flashes, setFlashes] = useState<Record<string, "up" | "down">>({});
+
+  // Audio Radar state
+  const [audioRadar, setAudioRadar] = useState<boolean>(() => {
+    return localStorage.getItem("pullback_audio_radar") === "true";
+  });
+  const announcedRef = useRef<Record<string, number>>({});
+
+  // Auto-Telegram & Paper Trader Bot state
+  const [botStatus, setBotStatus] = useState<any>(null);
+  const [togglingBot, setTogglingBot] = useState(false);
+
+  const toggleAudioRadar = () => {
+    const next = !audioRadar;
+    setAudioRadar(next);
+    localStorage.setItem("pullback_audio_radar", String(next));
+    if (next) {
+      playChimeAndVoice("Audio radar activated. Listening for zero point five percent pullback retests.");
+    }
+  };
+
+  const playChimeAndVoice = (text: string) => {
+    if (!audioRadar && text.includes("Alert")) return;
+    try {
+      const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioContext) {
+        const ctx = new AudioContext();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12); // A5
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+      }
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.05;
+        u.pitch = 1.0;
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) {}
+  };
 
   const fetchSetups = async () => {
     try {
       const res = await fetch("/api/stocks/volume-pullback-setups");
       if (!res.ok) return;
       const json = await res.json();
-      setSetups(json.results || []);
+      const results = json.results || [];
+      setSetups(results);
       if (json.strategy_stats) {
         setStats(json.strategy_stats);
+      }
+
+      // Voice check for prime ready setups
+      if (audioRadar) {
+        const nowMs = Date.now();
+        const prime = results.find((s: any) => s.status_type === "READY_TO_BUY");
+        if (prime && (!announcedRef.current[prime.symbol] || nowMs - announcedRef.current[prime.symbol] > 300000)) {
+          announcedRef.current[prime.symbol] = nowMs;
+          playChimeAndVoice(`Alert! ${prime.symbol} pullback retest ready at rupees ${Math.round(prime.ltp)}.`);
+        }
       }
     } catch (e) {
       console.error(e);
@@ -56,11 +124,49 @@ export default function VolumePullbackPage({ isDark, onSelectStock }: Props) {
     }
   };
 
+  const fetchBotStatus = async () => {
+    try {
+      const res = await fetch("/api/stocks/pullback-bot/status");
+      if (!res.ok) return;
+      const json = await res.json();
+      setBotStatus(json);
+    } catch (_) {}
+  };
+
+  const toggleBot = async () => {
+    try {
+      setTogglingBot(true);
+      const res = await fetch("/api/stocks/pullback-bot/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !botStatus?.enabled }),
+      });
+      if (res.ok) fetchBotStatus();
+    } catch (_) {} finally {
+      setTogglingBot(false);
+    }
+  };
+
+  const togglePaperTrade = async () => {
+    try {
+      const res = await fetch("/api/stocks/pullback-bot/toggle-paper", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !botStatus?.auto_paper_trade }),
+      });
+      if (res.ok) fetchBotStatus();
+    } catch (_) {}
+  };
+
   useEffect(() => {
     fetchSetups();
-    const interval = setInterval(fetchSetups, 5000);
+    fetchBotStatus();
+    const interval = setInterval(() => {
+      fetchSetups();
+      fetchBotStatus();
+    }, 4000);
     return () => clearInterval(interval);
-  }, []);
+  }, [audioRadar]);
 
   // 1-Second real-time tick listener for instant live price changes
   useEffect(() => {
@@ -175,8 +281,37 @@ export default function VolumePullbackPage({ isDark, onSelectStock }: Props) {
           </div>
         </div>
 
-        {/* View Toggle & Cheatsheet Button */}
-        <div className="flex items-center gap-2">
+        {/* View Controls & Action Buttons */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Audio Radar Voice Toggle */}
+          <button
+            onClick={toggleAudioRadar}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition-all border flex items-center gap-1.5 ${
+              audioRadar
+                ? "bg-emerald-600 text-white border-emerald-500 shadow-md shadow-emerald-500/20 animate-pulse"
+                : isDark ? "bg-slate-900 text-slate-400 border-slate-800 hover:text-white" : "bg-slate-100 text-slate-600 border-slate-200 hover:text-black"
+            }`}
+            title="Voice Announcer for 0.5% Pullback Retests"
+          >
+            {audioRadar ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>{audioRadar ? "Audio Radar ON" : "Audio Radar OFF"}</span>
+          </button>
+
+          {/* Auto Bot Drawer Toggle */}
+          <button
+            onClick={() => setShowBotDrawer(!showBotDrawer)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition-all border flex items-center gap-1.5 ${
+              botStatus?.enabled
+                ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white border-indigo-500 shadow-md shadow-indigo-500/20"
+                : isDark ? "bg-slate-900 text-slate-400 border-slate-800" : "bg-slate-100 text-slate-600 border-slate-200"
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5 text-cyan-300" />
+            <span>Auto-Bot ({botStatus?.active_count || 0})</span>
+            {showBotDrawer ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+
+          {/* Cheatsheet Button */}
           <button
             onClick={() => setShowCheatsheet(!showCheatsheet)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition-all border flex items-center gap-1.5 ${
@@ -186,10 +321,11 @@ export default function VolumePullbackPage({ isDark, onSelectStock }: Props) {
             }`}
           >
             <Info className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Strategy Blueprint</span>
+            <span>Blueprint</span>
             {showCheatsheet ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
+          {/* Grid / Table Toggle */}
           <div className={`p-1 rounded-xl border flex items-center gap-1 ${isDark ? "bg-slate-900 border-slate-800" : "bg-slate-100 border-slate-200"}`}>
             <button
               onClick={() => setViewMode("GRID")}
@@ -216,6 +352,97 @@ export default function VolumePullbackPage({ isDark, onSelectStock }: Props) {
           </div>
         </div>
       </div>
+
+      {/* Auto-Telegram & Paper Trader Bot Control Drawer */}
+      {showBotDrawer && (
+        <div className={`p-5 rounded-2xl border transition-all ${isDark ? "bg-slate-950/90 border-indigo-800/40" : "bg-indigo-50/80 border-indigo-200"}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 pb-3 border-b border-indigo-900/40">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-indigo-600 text-white">
+                <Bot className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black font-mono uppercase tracking-wider text-white flex items-center gap-2">
+                  <span>Automated Telegram & Paper Trader Bot</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                    botStatus?.enabled ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-slate-800 text-slate-400"
+                  }`}>
+                    {botStatus?.enabled ? "● AUTO RUNNING" : "○ PAUSED"}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Tracks 0.5% dip setups every 3s. Automatically pushes Telegram alerts for Entry, Cost-Lock at +0.5%, and Target 1!
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={togglePaperTrade}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition-all border flex items-center gap-1.5 ${
+                  botStatus?.auto_paper_trade
+                    ? "bg-cyan-600 text-white border-cyan-500 shadow-md shadow-cyan-500/20"
+                    : isDark ? "bg-slate-900 text-slate-400 border-slate-800" : "bg-slate-100 text-slate-600 border-slate-200"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Paper Trading: {botStatus?.auto_paper_trade ? "5X AUTO ON" : "OFF"}</span>
+              </button>
+
+              <button
+                onClick={toggleBot}
+                disabled={togglingBot}
+                className={`px-4 py-1.5 rounded-xl text-xs font-bold font-mono transition-all flex items-center gap-1.5 ${
+                  botStatus?.enabled
+                    ? "bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-500/20"
+                    : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-500/20"
+                }`}
+              >
+                {botStatus?.enabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span>{botStatus?.enabled ? "Pause Auto-Bot" : "Start Auto-Bot"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Active Bot Positions being trailed */}
+          {botStatus?.active_trades && botStatus.active_trades.length > 0 ? (
+            <div className="space-y-2">
+              <div className="text-xs font-bold font-mono uppercase text-slate-400 flex items-center gap-2">
+                <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Active Trailing Positions ({botStatus.active_trades.length} / 5 Max)</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {botStatus.active_trades.map((t: any) => (
+                  <div key={t.symbol} className={`p-3 rounded-xl border font-mono text-xs ${isDark ? "bg-slate-900/90 border-slate-800" : "bg-white border-slate-200"}`}>
+                    <div className="flex items-center justify-between font-bold mb-1">
+                      <span className="text-white text-sm">{t.symbol}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] ${
+                        t.stage === "COST_LOCKED" ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30" : "bg-emerald-500/20 text-emerald-400"
+                      }`}>
+                        {t.stage === "COST_LOCKED" ? "🔒 ZERO RISK" : t.stage}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-slate-400 text-[11px]">
+                      <span>Entry: ₹{t.entry_price}</span>
+                      <span className={t.pnl_pct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400"}>
+                        {t.pnl_pct >= 0 ? "+" : ""}{t.pnl_pct}%
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-slate-400 text-[11px] mt-1 pt-1 border-t border-slate-800">
+                      <span>Trailing SL: ₹{t.trailing_sl}</span>
+                      <span className="text-cyan-400 font-bold">T1: ₹{t.target_1}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-4 text-xs text-slate-400 font-mono">
+              Auto-Bot is standing by. Watching live ticks for 0.5% pullback retest triggers.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Historical Empirical Backtest Telemetry Banner */}
       <div className={`p-4 rounded-2xl border transition-all ${isDark ? "bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950/40 border-slate-800" : "bg-gradient-to-r from-cyan-50/50 via-blue-50/50 to-indigo-50/50 border-slate-200"}`}>
