@@ -7,10 +7,16 @@ import hashlib
 import io
 import logging
 import os
+import time as _pytime
 import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import datetime, time, timedelta
 from typing import Optional
+
+# Ensure strict Indian Standard Time (IST) on Linux / Cloud environments
+os.environ["TZ"] = "Asia/Kolkata"
+if hasattr(_pytime, "tzset"):
+    _pytime.tzset()
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -113,6 +119,21 @@ async def lifespan(app: FastAPI):
                         max_instances=1, coalesce=True, misfire_grace_time=30, id="scan")
     sched.add_job(scanner.warm_reference, CronTrigger(day_of_week="mon-fri", hour=8, minute=30, timezone=IST),
                   id="warm", max_instances=1, coalesce=True)
+
+    def morning_session_reset():
+        log.info("Executing 09:00:00 IST Morning Pre-Market Clean-Up (Naya Din Naya Trade)...")
+        if scanner:
+            scanner.on_new_trading_day(now_ist().strftime("%Y-%m-%d"))
+
+    def market_eod_squareoff():
+        log.info("Executing 15:15:00 IST End-of-Day Intraday Square-Off...")
+        if scanner and hasattr(scanner, "papertrader"):
+            scanner.papertrader.close_all_positions(as_of=now_ist())
+
+    sched.add_job(morning_session_reset, CronTrigger(day_of_week="mon-fri", hour=9, minute=0, timezone=IST),
+                  id="morning_reset", max_instances=1, coalesce=True)
+    sched.add_job(market_eod_squareoff, CronTrigger(day_of_week="mon-fri", hour=15, minute=15, timezone=IST),
+                  id="eod_squareoff", max_instances=1, coalesce=True)
     sched.start()
     def boot():
         try:

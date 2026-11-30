@@ -82,6 +82,9 @@ class Scanner:
         key = today.isoformat()
         if self.ref_date == key and self.instruments:
             return
+        if self.ref_date is not None and self.ref_date != key:
+            log.info("New trading day detected (%s -> %s). Executing automated session rollover...", self.ref_date, key)
+            self.on_new_trading_day(key)
         with self.sf() as s:
             # Prioritize active instruments (NIFTY 500 / Curated Universe)
             rows = s.execute(select(Instrument).where(Instrument.active == True)).scalars().all()  # noqa: E712
@@ -118,6 +121,35 @@ class Scanner:
         if hasattr(self, "ema_scanner") and self.ema_scanner:
             self.ema_scanner.instruments = self.instruments
             self.ema_scanner.provider = self.provider
+
+    def on_new_trading_day(self, new_date: str) -> None:
+        """Automated daily rollover (Naya Din, Naya Trade):
+        1. Clears in-memory stock rows & previous day's metrics.
+        2. Closes and squares off any lingering previous day positions.
+        3. Cleans previous paper trades so the new day starts fresh at ₹0.00 P&L.
+        4. Broadcasts WebSocket event to frontend to refresh UI.
+        """
+        log.info("Automated daily reset executing for date %s (IST)", new_date)
+        try:
+            self.rows.clear()
+        except Exception as e:
+            log.warning("Notice clearing scanner rows: %s", e)
+
+        try:
+            self.papertrader.close_all_positions(as_of=now_ist())
+        except Exception as e:
+            log.warning("Notice during daily square-off: %s", e)
+
+        try:
+            self.papertrader.reset_account()
+        except Exception as e:
+            log.warning("Notice during paper account reset: %s", e)
+
+        if self.on_update:
+            try:
+                self.on_update(self.status_dict() | {"type": "daily_reset", "date": new_date})
+            except Exception:
+                pass
 
     def warm_reference(self) -> None:
         """Pre-market job: load universe + previous-session reference so the 09:16 scan is not delayed
