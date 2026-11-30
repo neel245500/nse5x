@@ -26,6 +26,7 @@ import {
 export type NavView = 
   | "dashboard"
   | "pinpoint"
+  | "money-flow"
   | "live-market"
   | "pre-open"
   | "top-gainers"
@@ -160,7 +161,7 @@ export default function StockAppHeader({
                 Dashboard
               </button>
 
-              {/* PinPoint High-Conviction Trader Scanner */}
+              {/* PRO Feature 1: PinPoint High-Conviction AI Setups */}
               <button
                 onClick={() => handleSelect("pinpoint")}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer ${
@@ -174,7 +175,25 @@ export default function StockAppHeader({
                 <Target className="w-3.5 h-3.5" />
                 <span>PinPoint Setups</span>
                 <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-emerald-500 text-black">
-                  SureShot
+                  PRO AI
+                </span>
+              </button>
+
+              {/* PRO Feature 2: Institutional Money Flow & Order Blocks */}
+              <button
+                onClick={() => handleSelect("money-flow")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer ${
+                  currentView === "money-flow"
+                    ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-500/25"
+                    : isDark
+                      ? "text-purple-400 bg-purple-950/40 border border-purple-800/40 hover:bg-purple-900/60"
+                      : "text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100"
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                <span>Money Flow</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-amber-400 text-black">
+                  PRO VIP
                 </span>
               </button>
 
@@ -393,7 +412,8 @@ export default function StockAppHeader({
         }`}>
           <div className="grid grid-cols-2 gap-2 text-xs font-semibold pb-2 border-b border-slate-800">
             <button onClick={() => handleSelect("dashboard")} className="p-2 rounded text-left bg-slate-800/40 text-blue-400">Dashboard</button>
-            <button onClick={() => handleSelect("pinpoint")} className="p-2 rounded text-left bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">🎯 PinPoint Setups</button>
+            <button onClick={() => handleSelect("pinpoint")} className="p-2 rounded text-left bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">🎯 PinPoint AI (PRO)</button>
+            <button onClick={() => handleSelect("money-flow")} className="p-2 rounded text-left bg-purple-500/20 text-purple-400 font-bold border border-purple-500/30">💎 Money Flow (PRO)</button>
             <button onClick={() => handleSelect("live-market")} className="p-2 rounded text-left hover:bg-slate-800">Live Market</button>
             <button onClick={() => handleSelect("top-gainers")} className="p-2 rounded text-left hover:bg-slate-800">Top Gainers</button>
             <button onClick={() => handleSelect("volume-shockers")} className="p-2 rounded text-left hover:bg-slate-800">Volume Shockers</button>

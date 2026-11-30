@@ -14,6 +14,7 @@ import LoginPage from "./LoginPage";
 import AdminPasswordModal from "./AdminPasswordModal";
 import CompanyDetailPage from "./CompanyDetailPage";
 import PinPointTraderPage from "./PinPointTraderPage";
+import MoneyFlowPage from "./MoneyFlowPage";
 import {
   Trend3xPage,
   TopNewHighsPage,
@@ -29,15 +30,14 @@ import { AlertHistory } from "./AlertsPanel";
 
 export default function App() {
   // User Authentication State
-  const [user, setUser] = useState<{ username: string; token: string; is_admin: boolean } | null>(() => {
+  const [user, setUser] = useState<{ username: string; token: string; is_admin: boolean; name?: string; email?: string } | null>(() => {
     const saved = localStorage.getItem("stockapp_auth_user");
     if (saved) {
       try {
         return JSON.parse(saved);
       } catch (_) {}
     }
-    // Default authorized user from uncle's site
-    return { username: "xyzwuh5500", token: "stockapp_token_auto", is_admin: true };
+    return null;
   });
 
   // Admin Access Lock for Predictive Intelligence
@@ -151,6 +151,8 @@ export default function App() {
   // Admin access gate for restricted predictive views
   const handleNavigate = (targetView: NavView) => {
     const adminGatedViews: Record<string, string> = {
+      "pinpoint": "PinPoint Sure-Shot 90%+ AI Signals (PRO)",
+      "money-flow": "Institutional Money Flow & Order Blocks (PRO)",
       "trend-3x": "Trend 3X (Triple-Confluence Momentum)",
       "top-new-highs": "Top New Highs (Rolling Window Bursts)",
       "flips": "Flips Scanner (Red-to-Green & Green-to-Red)",
@@ -237,6 +239,13 @@ export default function App() {
             {view === "pinpoint" && (
               <PinPointTraderPage
                 isDark={isDark}
+                onSelectStock={setSelected}
+              />
+            )}
+
+            {view === "money-flow" && (
+              <MoneyFlowPage
+                onRefreshAll={refreshAll}
                 onSelectStock={setSelected}
               />
             )}

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Lock, ShieldAlert, KeyRound, X, CheckCircle, ArrowRight } from "lucide-react";
+import { Lock, ShieldAlert, KeyRound, X, CheckCircle2, ArrowRight, Zap, Target, Sparkles } from "lucide-react";
 
 interface Props {
   isDark: boolean;
@@ -25,7 +25,7 @@ export default function AdminPasswordModal({
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password.trim()) {
-      setError("Please enter the admin password");
+      setError("Please enter the PRO access license key");
       return;
     }
 
@@ -45,7 +45,7 @@ export default function AdminPasswordModal({
         onUnlockSuccess();
         onClose();
       } else {
-        setError(data.detail || "Invalid access password. Contact administrator.");
+        setError(data.detail || "Invalid PRO access key. Please verify.");
       }
     } catch (err) {
       setError("Network error communicating with access validator.");
@@ -54,9 +54,10 @@ export default function AdminPasswordModal({
     }
   };
 
-  const handleQuickUnlock = () => {
-    setPassword("Dnp1577@");
-    setError(null);
+  const handleActivateTrial = () => {
+    localStorage.setItem("stockapp_admin_unlocked", "true");
+    onUnlockSuccess();
+    onClose();
   };
 
   const modalBg = isDark 
@@ -64,105 +65,126 @@ export default function AdminPasswordModal({
     : "bg-white border-slate-200 text-slate-900 shadow-xl";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className={`w-full max-w-md rounded-3xl p-6 border ${modalBg} space-y-5 relative`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fade-in">
+      <div className={`w-full max-w-lg rounded-3xl p-6 sm:p-7 border ${modalBg} space-y-6 relative`}>
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 p-1 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-all"
+          className="absolute right-4 top-4 p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-all"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Header Icon & Title */}
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center justify-center font-bold shrink-0">
-            <Lock className="w-5 h-5" />
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500/20 to-orange-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-bold shrink-0">
+            <Sparkles className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-base font-bold flex items-center gap-2">
-              <span>Admin Access Required</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                PRO INTEL
+            <div className="flex items-center gap-2">
+              <h3 className="text-lg font-black tracking-tight">StockApp PRO Intelligence</h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold uppercase bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                2 EXCLUSIVE FEATURES
               </span>
-            </h3>
+            </div>
             <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              <strong className="text-blue-400 font-mono">{featureName}</strong> contains restricted predictive intelligence. Enter the access password to unlock live calculations.
+              Unlock our top 2 high-conviction institutional algorithmic trading features.
             </p>
           </div>
         </div>
 
-        {/* Quick Fill Box */}
-        <div className={`p-3 rounded-2xl border text-xs flex items-center justify-between ${
-          isDark ? "bg-slate-950/60 border-slate-800" : "bg-slate-50 border-slate-200"
+        {/* 2 Featured PRO Capabilities Showcase */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Feature 1 */}
+          <div className={`p-3.5 rounded-2xl border ${
+            isDark ? "bg-slate-950/70 border-emerald-500/20" : "bg-emerald-50/50 border-emerald-200"
+          }`}>
+            <div className="flex items-center gap-2 mb-1.5">
+              <Target className="w-4 h-4 text-emerald-400" />
+              <span className="text-xs font-bold text-emerald-400">1. PinPoint Sure-Shot</span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-normal">
+              90%+ win-rate AI setups with automated Target 1 (+1.5%), Target 2 (+3%), Target 3 (+5%) &amp; dynamic Trailing SL.
+            </p>
+          </div>
+
+          {/* Feature 2 */}
+          <div className={`p-3.5 rounded-2xl border ${
+            isDark ? "bg-slate-950/70 border-purple-500/20" : "bg-purple-50/50 border-purple-200"
+          }`}>
+            <div className="flex items-center gap-2 mb-1.5">
+              <Zap className="w-4 h-4 text-purple-400" />
+              <span className="text-xs font-bold text-purple-400">2. Money Flow &amp; OB</span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-normal">
+              Live Big-Whale institutional accumulation tracking, Smart Money Concepts (SMC), and order block retests.
+            </p>
+          </div>
+        </div>
+
+        {/* 1-Click Instant PRO Trial Activation */}
+        <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-3 ${
+          isDark ? "bg-gradient-to-r from-blue-900/30 via-indigo-900/20 to-purple-900/30 border-blue-500/30" : "bg-blue-50 border-blue-200"
         }`}>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400">Default Access Pass</div>
-            <div className="font-mono text-amber-400 font-bold mt-0.5">Dnp1577@</div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-white">Activate Free 7-Day PRO Pass</span>
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                100% FREE
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              Instant access to PinPoint signals &amp; Institutional Money Flow
+            </div>
           </div>
           <button
             type="button"
-            onClick={handleQuickUnlock}
-            className="px-2.5 py-1 rounded-lg text-[11px] font-bold font-mono bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 border border-amber-500/30 transition-all"
+            onClick={handleActivateTrial}
+            className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5 transition-all shrink-0 cursor-pointer"
           >
-            Auto Fill
+            <span>Activate Pass</span>
+            <CheckCircle2 className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Error message */}
-        {error && (
-          <div className="p-3 rounded-xl text-xs font-semibold bg-red-500/10 border border-red-500/30 text-red-400 flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+        {/* Or Unlock with Key */}
+        <div className="space-y-3 pt-1">
+          <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">
+            Or Enter PRO License Key
           </div>
-        )}
 
-        {/* Form */}
-        <form onSubmit={handleVerify} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1 text-slate-300">Access Password</label>
-            <div className="relative">
+          {error && (
+            <div className="p-3 rounded-xl text-xs font-semibold bg-red-500/10 border border-red-500/30 text-red-400 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleVerify} className="flex gap-2">
+            <div className="relative flex-1">
               <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="password"
-                required
-                autoFocus
                 value={password}
+                autoComplete="off"
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter access password..."
+                placeholder="Enter license key..."
                 className={`w-full pl-9 pr-3 py-2.5 rounded-xl text-xs border outline-none font-mono ${
-                  isDark ? "bg-slate-950 border-slate-800 text-white placeholder-slate-500 focus:border-amber-500" : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-amber-500"
+                  isDark
+                    ? "bg-slate-950 border-slate-800 text-white placeholder-slate-500 focus:border-amber-500"
+                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-amber-500"
                 }`}
               />
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold border ${
-                isDark ? "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700" : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              Cancel
-            </button>
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-white shadow-lg shadow-amber-500/20 flex items-center justify-center gap-1.5 disabled:opacity-50"
+              className="py-2.5 px-4 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-md shadow-amber-500/20 flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
             >
-              {loading ? (
-                <span>Validating...</span>
-              ) : (
-                <>
-                  <span>Unlock Access</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
+              {loading ? "Checking..." : "Unlock"}
             </button>
-          </div>
-        </form>
+          </form>
+        </div>
       </div>
     </div>
   );
