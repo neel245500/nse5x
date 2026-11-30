@@ -982,5 +982,17 @@ class Scanner:
             "positions": positions,
             "closed": closed_events,
             "quotes": {s: q.ltp for s, q in quotes.items() if q.ltp is not None},
+            "quotes_full": {
+                s: {
+                    "ltp": q.ltp,
+                    "volume": q.volume,
+                    "change": q.change,
+                    "change_pct": q.change_pct,
+                    "high": q.high,
+                    "low": q.low,
+                }
+                for s, q in quotes.items()
+                if q.ltp is not None
+            },
             "nifty_oi": nifty_oi_dict,
         }

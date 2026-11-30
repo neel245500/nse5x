@@ -111,9 +111,9 @@ export default function App() {
           let changed = false;
           const next = prev.map((r) => {
             const q = detail.quotes[r.symbol];
-            if (q && q.ltp != null && q.ltp !== r.ltp) {
+            const newLtp = typeof q === "number" ? q : (q && typeof q.ltp === "number" ? q.ltp : null);
+            if (newLtp != null && Math.abs(newLtp - (r.ltp || 0)) > 0.001) {
               changed = true;
-              const newLtp = q.ltp;
               const prevClose = r.prev_close || newLtp;
               const chg = newLtp - prevClose;
               const chgPct = prevClose > 0 ? (chg / prevClose) * 100 : r.change_pct;

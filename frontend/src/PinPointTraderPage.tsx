@@ -20,10 +20,10 @@ export default function PinPointTraderPage({ isDark, onSelectStock }: Props) {
   const [filterType, setFilterType] = useState<"ALL" | "SURE_SHOT" | "SURGE" | "MOMENTUM">("ALL");
   const [sentAlerts, setSentAlerts] = useState<Record<string, boolean>>({});
   const [sendingAlert, setSendingAlert] = useState<string | null>(null);
+  const [flashes, setFlashes] = useState<Record<string, "up" | "down">>({});
 
   const fetchSetups = async () => {
     try {
-      setLoading(true);
       const res = await fetch("/api/stocks/pinpoint-setups");
       if (!res.ok) return;
       const json = await res.json();
@@ -37,8 +37,58 @@ export default function PinPointTraderPage({ isDark, onSelectStock }: Props) {
 
   useEffect(() => {
     fetchSetups();
-    const interval = setInterval(fetchSetups, 4000); // 4s auto-refresh
+    const interval = setInterval(fetchSetups, 5000);
     return () => clearInterval(interval);
+  }, []);
+
+  // 1-Second real-time tick listener for instant price changes
+  useEffect(() => {
+    const handleWs = (evt: Event) => {
+      const detail = (evt as CustomEvent).detail;
+      if (!detail) return;
+      if (detail.type === "paper_tick" && detail.quotes) {
+        const tickQuotes = detail.quotes;
+        const newFlashes: Record<string, "up" | "down"> = {};
+
+        setSetups((prev) => {
+          let changed = false;
+          const updated = prev.map((s) => {
+            const rawVal = tickQuotes[s.symbol];
+            const newPrice = typeof rawVal === "number" ? rawVal : (rawVal && typeof rawVal.ltp === "number" ? rawVal.ltp : null);
+            if (newPrice != null && Math.abs(newPrice - (s.ltp || 0)) > 0.001) {
+              changed = true;
+              newFlashes[s.symbol] = newPrice > (s.ltp || 0) ? "up" : "down";
+              const pc = s.prev_close || (s.ltp ? s.ltp / (1 + (s.change_pct || 0) / 100) : newPrice);
+              const chg = pc > 0 ? ((newPrice - pc) / pc) * 100 : (s.change_pct || 0);
+              return {
+                ...s,
+                ltp: newPrice,
+                change_pct: chg,
+                target_1: +(newPrice * 1.015).toFixed(2),
+                target_2: +(newPrice * 1.030).toFixed(2),
+                target_3: +(newPrice * 1.050).toFixed(2),
+                stop_loss: +(newPrice * 0.990).toFixed(2),
+              };
+            }
+            return s;
+          });
+          return changed ? updated : prev;
+        });
+
+        if (Object.keys(newFlashes).length > 0) {
+          setFlashes((prev) => ({ ...prev, ...newFlashes }));
+          setTimeout(() => {
+            setFlashes((prev) => {
+              const copy = { ...prev };
+              for (const k of Object.keys(newFlashes)) delete copy[k];
+              return copy;
+            });
+          }, 800);
+        }
+      }
+    };
+    window.addEventListener("nse5x_ws", handleWs);
+    return () => window.removeEventListener("nse5x_ws", handleWs);
   }, []);
 
   const sendTelegramAlert = async (setup: any) => {
@@ -194,11 +244,17 @@ export default function PinPointTraderPage({ isDark, onSelectStock }: Props) {
                 <div className={`p-3 rounded-xl mb-3 flex items-center justify-between font-mono ${isDark ? "bg-slate-950/70 border border-slate-800/80" : "bg-slate-50 border border-slate-200"}`}>
                   <div>
                     <div className="text-[10px] text-slate-400 font-sans">Current Price</div>
-                    <div className="text-base font-black text-white">
+                    <div className={`text-base font-black transition-all duration-300 px-1 -mx-1 rounded inline-block ${
+                      flashes[setup.symbol] === "up" ? "text-emerald-300 bg-emerald-500/25 font-black" :
+                      flashes[setup.symbol] === "down" ? "text-rose-300 bg-rose-500/25 font-black" :
+                      "text-white"
+                    }`}>
                       ₹{setup.ltp?.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      {flashes[setup.symbol] === "up" && <span className="ml-1 text-xs text-emerald-400 font-bold">▲</span>}
+                      {flashes[setup.symbol] === "down" && <span className="ml-1 text-xs text-rose-400 font-bold">▼</span>}
                     </div>
-                    <div className="text-[11px] font-bold text-emerald-400">
-                      +{setup.change_pct?.toFixed(2)}%
+                    <div className={`text-[11px] font-bold ${setup.change_pct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                      {setup.change_pct >= 0 ? "+" : ""}{setup.change_pct?.toFixed(2)}%
                     </div>
                   </div>
 
