@@ -66,8 +66,8 @@ class NseLiveProvider(MarketDataProvider):
     def fetch_universe(self) -> list[InstrumentInfo]:
         """Fetch active regular NSE EQ instruments from NSE India."""
         urls = [
-            "https://archives.nseindia.com/content/equities/EQUITY_L.csv",
             "https://archives.nseindia.com/content/indices/ind_nifty500list.csv",
+            "https://archives.nseindia.com/content/equities/EQUITY_L.csv",
         ]
         text = ""
         for url in urls:
@@ -152,63 +152,59 @@ class NseLiveProvider(MarketDataProvider):
 
     # --- Live quotes ---------------------------------------------------------------------------
     def fetch_quotes(self, symbols: list[str], as_of: datetime) -> dict[str, Quote]:
-        """Batch-fetch live quotes from Yahoo Finance NSE feed."""
-        client, crumb = self._get_yfinance_client()
+        """Fetch live quotes from Yahoo Finance v8 chart feed (ultra-fast, unblocked & reliable)."""
         out: dict[str, Quote] = {}
-        batches = [symbols[i:i + 100] for i in range(0, len(symbols), 100)]
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "*/*",
+        }
+        unique_syms = list(dict.fromkeys(symbols))
 
-        def fetch_one_batch(b: list[str]) -> list[dict]:
-            sym_list = [f"{s}.NS" for s in b]
-            sym_str = urllib.parse.quote(",".join(sym_list))
-            url = f"https://query1.finance.yahoo.com/v7/finance/quote?symbols={sym_str}"
-            if crumb:
-                url += f"&crumb={crumb}"
-            try:
-                resp = client.get(url)
-                if resp.status_code == 401:
-                    self._reset_crumb()
-                    c, new_crumb = self._get_yfinance_client()
-                    url_retry = f"https://query1.finance.yahoo.com/v7/finance/quote?symbols={sym_str}&crumb={new_crumb}"
-                    resp = c.get(url_retry)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    return data.get("quoteResponse", {}).get("result", [])
-            except Exception as e:
-                log.warning("Error fetching batch of %d symbols: %s", len(b), e)
-            return []
+        def fetch_single(sym: str) -> Optional[Quote]:
+            encoded = urllib.parse.quote(sym)
+            urls = [
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}.NS?range=1d&interval=1d",
+                f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}.NS?range=1d&interval=1d",
+            ]
+            for url in urls:
+                try:
+                    r = httpx.get(url, headers=headers, timeout=5.0, follow_redirects=True)
+                    if r.status_code == 200:
+                        data = r.json()
+                        res = data.get("chart", {}).get("result")
+                        if res and len(res) > 0:
+                            meta = res[0].get("meta", {})
+                            ltp = meta.get("regularMarketPrice")
+                            vol = meta.get("regularMarketVolume")
+                            prev_c = meta.get("chartPreviousClose")
+                            high_p = meta.get("regularMarketDayHigh")
+                            low_p = meta.get("regularMarketDayLow")
+                            chg_pct = meta.get("regularMarketChangePercent")
+                            ts = meta.get("regularMarketTime")
+                            qt = datetime.fromtimestamp(ts, tz=IST) if ts else as_of
+                            chg = (float(ltp) - float(prev_c)) if (ltp is not None and prev_c is not None) else None
 
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            futures = [pool.submit(fetch_one_batch, b) for b in batches]
-            for f in as_completed(futures):
-                items = f.result()
-                for item in items:
-                    raw_sym = item.get("symbol", "")
-                    sym = raw_sym.replace(".NS", "").upper()
-                    ltp = item.get("regularMarketPrice")
-                    vol = item.get("regularMarketVolume")
-                    prev_c = item.get("regularMarketPreviousClose")
-                    open_p = item.get("regularMarketOpen")
-                    high_p = item.get("regularMarketDayHigh")
-                    low_p = item.get("regularMarketDayLow")
-                    chg = item.get("regularMarketChange")
-                    chg_pct = item.get("regularMarketChangePercent")
-                    mcap = item.get("marketCap")
-                    ts = item.get("regularMarketTime")
-                    qt = datetime.fromtimestamp(ts, tz=IST) if ts else as_of
+                            return Quote(
+                                symbol=sym,
+                                ltp=float(ltp) if ltp is not None else None,
+                                volume=float(vol) if vol is not None else None,
+                                quote_time=qt,
+                                prev_close=float(prev_c) if prev_c is not None else None,
+                                high=float(high_p) if high_p is not None else None,
+                                low=float(low_p) if low_p is not None else None,
+                                change=float(chg) if chg is not None else None,
+                                change_pct=float(chg_pct) if chg_pct is not None else None,
+                            )
+                except Exception:
+                    continue
+            return None
 
-                    out[sym] = Quote(
-                        symbol=sym,
-                        ltp=float(ltp) if ltp is not None else None,
-                        volume=float(vol) if vol is not None else None,
-                        quote_time=qt,
-                        prev_close=float(prev_c) if prev_c is not None else None,
-                        open=float(open_p) if open_p is not None else None,
-                        high=float(high_p) if high_p is not None else None,
-                        low=float(low_p) if low_p is not None else None,
-                        change=float(chg) if chg is not None else None,
-                        change_pct=float(chg_pct) if chg_pct is not None else None,
-                        market_cap=float(mcap) if mcap is not None else None,
-                    )
+        with ThreadPoolExecutor(max_workers=25) as pool:
+            futures = {pool.submit(fetch_single, sym): sym for sym in unique_syms}
+            for fut in as_completed(futures):
+                q = fut.result()
+                if q and q.ltp is not None:
+                    out[q.symbol] = q
 
-        log.info("NSE Live: fetched %d live quotes out of %d requested symbols", len(out), len(symbols))
+        log.info("NSE Live: fetched %d live quotes out of %d requested symbols", len(out), len(unique_syms))
         return out

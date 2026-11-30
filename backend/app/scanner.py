@@ -88,18 +88,22 @@ class Scanner:
         with self.sf() as s:
             # Prioritize active instruments (NIFTY 500 / Curated Universe)
             rows = s.execute(select(Instrument).where(Instrument.active == True)).scalars().all()  # noqa: E712
-            if rows:
+            if rows and len(rows) <= 600:
                 self.instruments = {r.symbol: InstrumentInfo(r.symbol, r.name, r.token, r.isin) for r in rows}
             else:
                 uni = self.provider.fetch_universe()
                 if not uni:
                     raise ProviderError("empty instrument universe")
                 self.instruments = {i.symbol: i for i in uni}
-                with self.sf.begin() as s:
-                    existing = set(s.scalars(select(Instrument.symbol)).all())
-                    s.add_all([Instrument(symbol=i.symbol, name=i.name, token=i.token, isin=i.isin,
-                                          active=True, updated_at=datetime.now(timezone.utc))
-                               for i in uni if i.symbol not in existing])
+                uni_syms = {i.symbol for i in uni}
+                with self.sf.begin() as s_up:
+                    all_inst = s_up.execute(select(Instrument)).scalars().all()
+                    for inst in all_inst:
+                        inst.active = (inst.symbol in uni_syms)
+                    existing = {inst.symbol for inst in all_inst}
+                    s_up.add_all([Instrument(symbol=i.symbol, name=i.name, token=i.token, isin=i.isin,
+                                             active=True, updated_at=datetime.now(timezone.utc))
+                                 for i in uni if i.symbol not in existing])
 
         with self.sf() as s:
             inst_syms = list(self.instruments.keys())
