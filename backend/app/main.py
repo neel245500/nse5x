@@ -757,7 +757,6 @@ def _exchange_and_connect(request_token_or_url: str, api_key: str = "", api_secr
     return resp_data
 
 
-@app.get("/")
 @app.get("/api/kite/callback")
 def kite_oauth_callback(request_token: str = Query(default=""), status: str = Query(default="")):
     """Handles redirect from Zerodha Kite OAuth login flow."""
@@ -765,12 +764,12 @@ def kite_oauth_callback(request_token: str = Query(default=""), status: str = Qu
         try:
             profile = _exchange_and_connect(request_token)
             user_id = profile.get("user_id", "")
-            return RedirectResponse(f"http://localhost:5173/?kite=connected&user={user_id}")
+            return RedirectResponse(f"/?kite=connected&user={user_id}")
         except Exception as e:
             log.warning("OAuth callback exchange failed: %s", e)
             msg = urllib.parse.quote(str(e))
-            return RedirectResponse(f"http://localhost:5173/?kite_error={msg}")
-    return RedirectResponse("http://localhost:5173/")
+            return RedirectResponse(f"/?kite_error={msg}")
+    return RedirectResponse("/")
 
 
 @app.post("/api/kite/exchange-token")
@@ -1141,6 +1140,13 @@ if _dist_dir:
     _assets_dir = os.path.join(_dist_dir, "assets")
     if os.path.isdir(_assets_dir):
         app.mount("/assets", StaticFiles(directory=_assets_dir), name="assets")
+
+    @app.get("/")
+    async def serve_index():
+        index_file = os.path.join(_dist_dir, "index.html")
+        if os.path.isfile(index_file):
+            return FileResponse(index_file)
+        raise HTTPException(status_code=404, detail="Frontend index not found")
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
