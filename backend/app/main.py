@@ -157,7 +157,7 @@ async def lifespan(app: FastAPI):
                 await asyncio.sleep(3.0)
                 from .pinpoint_bot import pinpoint_bot
                 if pinpoint_bot.enabled and scanner:
-                    rows = scanner.last_rows or []
+                    rows = list(scanner.rows.values()) if hasattr(scanner, "rows") and scanner.rows else []
                     if rows:
                         await asyncio.to_thread(pinpoint_bot.evaluate_market_ticks, rows)
             except asyncio.CancelledError:
