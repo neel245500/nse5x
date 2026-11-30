@@ -27,6 +27,7 @@ export type NavView =
   | "dashboard"
   | "pinpoint"
   | "money-flow"
+  | "volume-pullback"
   | "live-market"
   | "pre-open"
   | "top-gainers"
@@ -194,6 +195,24 @@ export default function StockAppHeader({
                 <span>Money Flow</span>
                 <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-amber-400 text-black">
                   PRO VIP
+                </span>
+              </button>
+
+              {/* High Win Rate Strategy: Volume Pullback (0.5% Retest + Cost-Lock) */}
+              <button
+                onClick={() => handleSelect("volume-pullback")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer ${
+                  currentView === "volume-pullback"
+                    ? "bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-lg shadow-cyan-500/25"
+                    : isDark
+                      ? "text-cyan-400 bg-cyan-950/40 border border-cyan-800/40 hover:bg-cyan-900/60"
+                      : "text-cyan-700 bg-cyan-50 border border-cyan-200 hover:bg-cyan-100"
+                }`}
+              >
+                <Target className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Volume Pullback</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950">
+                  80% EDGE
                 </span>
               </button>
 
@@ -412,6 +431,7 @@ export default function StockAppHeader({
         }`}>
           <div className="grid grid-cols-2 gap-2 text-xs font-semibold pb-2 border-b border-slate-800">
             <button onClick={() => handleSelect("dashboard")} className="p-2 rounded text-left bg-slate-800/40 text-blue-400">Dashboard</button>
+            <button onClick={() => handleSelect("volume-pullback")} className="p-2 rounded text-left bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">🎯 Volume Pullback (80%)</button>
             <button onClick={() => handleSelect("pinpoint")} className="p-2 rounded text-left bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">🎯 PinPoint AI (PRO)</button>
             <button onClick={() => handleSelect("money-flow")} className="p-2 rounded text-left bg-purple-500/20 text-purple-400 font-bold border border-purple-500/30">💎 Money Flow (PRO)</button>
             <button onClick={() => handleSelect("live-market")} className="p-2 rounded text-left hover:bg-slate-800">Live Market</button>

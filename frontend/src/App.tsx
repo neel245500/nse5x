@@ -15,6 +15,7 @@ import AdminPasswordModal from "./AdminPasswordModal";
 import CompanyDetailPage from "./CompanyDetailPage";
 import PinPointTraderPage from "./PinPointTraderPage";
 import MoneyFlowPage from "./MoneyFlowPage";
+import VolumePullbackPage from "./VolumePullbackPage";
 import {
   Trend3xPage,
   TopNewHighsPage,
@@ -246,6 +247,13 @@ export default function App() {
             {view === "money-flow" && (
               <MoneyFlowPage
                 onRefreshAll={refreshAll}
+                onSelectStock={setSelected}
+              />
+            )}
+
+            {view === "volume-pullback" && (
+              <VolumePullbackPage
+                isDark={isDark}
                 onSelectStock={setSelected}
               />
             )}
