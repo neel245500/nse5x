@@ -1,0 +1,5 @@
+{
+  "_comment": "Fill from NSE's official trading-holiday circular (nseindia.com > Resources > Exchange Communication > Holidays). Dates are YYYY-MM-DD. Intentionally empty: holidays are announced by the exchange and must not be guessed.",
+  "holidays": {},
+  "closures": {}
+}
