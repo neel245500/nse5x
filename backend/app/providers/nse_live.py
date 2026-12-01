@@ -244,6 +244,9 @@ class NseLiveProvider(MarketDataProvider):
             url = f"https://www.nseindia.com/api/equity-stockIndices?index={idx_name}"
             r = self.session.get(url, expect_json=True)
             if r is None:
+                # If NSE could not be reached even with ProxyScrape fallback, stop for this tick
+                if not out:
+                    break
                 continue
             try:
                 data = r.json()

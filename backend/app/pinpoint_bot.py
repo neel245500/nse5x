@@ -98,11 +98,13 @@ class PinpointBotManager:
             if current_ltp > trade["peak_price"]:
                 trade["peak_price"] = current_ltp
 
-            entry_p = trade["entry_price"]
+            entry_p = float(trade.get("entry_price") or 0.0)
+            if entry_p <= 0:
+                continue
             pnl_pct = ((current_ltp - entry_p) / entry_p) * 100.0
             trade["pnl_pct"] = round(pnl_pct, 2)
-            peak_p = trade["peak_price"]
-            pullback_from_peak_pct = ((peak_p - current_ltp) / peak_p) * 100.0
+            peak_p = float(trade.get("peak_price") or current_ltp)
+            pullback_from_peak_pct = ((peak_p - current_ltp) / peak_p) * 100.0 if peak_p > 0 else 0.0
 
             # --------------------------------------------------------------
             # CONDITION A: HEAVY SELL ORDER / REVERSAL DETECTION (EXIT NOW!)

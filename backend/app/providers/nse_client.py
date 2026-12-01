@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable, Optional
 from urllib.parse import urlparse
 
@@ -163,11 +164,12 @@ class NseSessionManager:
     def __init__(
         self,
         timeout: float = 8.0,
-        proxy_timeout: float = 4.0,
+        proxy_timeout: float = 3.0,
         direct_block_cooldown: float = 180.0,
+        proxy_backoff_seconds: float = 20.0,
         proxyscrape_enabled: bool = True,
         proxyscrape_api_url: str = DEFAULT_PROXYSCRAPE_URL,
-        proxyscrape_max_attempts: int = 5,
+        proxyscrape_max_attempts: int = 8,
         proxyscrape_cache_seconds: int = 300,
         client_factory: Optional[Callable[[Optional[str]], httpx.Client]] = None,
         proxy_pool: Optional[ProxyScrapePool] = None,
@@ -175,6 +177,7 @@ class NseSessionManager:
         self.timeout = timeout
         self.proxy_timeout = proxy_timeout
         self.direct_block_cooldown = direct_block_cooldown
+        self.proxy_backoff_seconds = proxy_backoff_seconds
         self.proxyscrape_enabled = proxyscrape_enabled
         self.proxyscrape_max_attempts = max(1, proxyscrape_max_attempts)
         self._client_factory = client_factory
@@ -187,6 +190,7 @@ class NseSessionManager:
         self._direct_client: Optional[httpx.Client] = None
         self._direct_warmed: bool = False
         self._host_blocked_until: dict[str, float] = {}
+        self._proxy_backoff_until: float = 0.0
         self._proxy_client: Optional[httpx.Client] = None
         self._active_proxy: Optional[str] = None
         self._proxy_warmed: bool = False
@@ -304,39 +308,80 @@ class NseSessionManager:
                 self._active_proxy = None
                 self._proxy_warmed = False
 
-        # 3. Rotate through ProxyScrape proxies
-        for attempt in range(self.proxyscrape_max_attempts):
-            proxy_url = self.proxy_pool.next_proxy()
-            if not proxy_url:
-                log.warning("ProxyScrape pool returned no available proxies")
-                break
-            client = self._make_client(proxy_url)
-            resp, is_404 = self._try_request(
-                client,
-                url,
-                expect_json=expect_json,
-                warm_before=need_cookies,
-            )
-            if is_404:
-                try:
-                    client.close()
-                except Exception:
-                    pass
+        # 3. Rotate through ProxyScrape proxies (parallel race in prod, sequential when mocked)
+        with self._lock:
+            if time.monotonic() < self._proxy_backoff_until:
                 return None
-            if resp is not None:
-                log.info("ProxyScrape fallback succeeded via %s (attempt %d)", proxy_url, attempt + 1)
-                with self._lock:
-                    self._proxy_client = client
-                    self._active_proxy = proxy_url
-                    self._proxy_warmed = True
-                return resp
-            self.proxy_pool.mark_bad(proxy_url)
-            try:
-                client.close()
-            except Exception:
-                pass
 
-        return None
+        candidates: list[str] = []
+        for _ in range(self.proxyscrape_max_attempts):
+            p = self.proxy_pool.next_proxy()
+            if not p or p in candidates:
+                break
+            candidates.append(p)
+
+        if not candidates:
+            log.warning("ProxyScrape pool returned no available proxies")
+            with self._lock:
+                self._proxy_backoff_until = time.monotonic() + self.proxy_backoff_seconds
+            return None
+
+        if self._client_factory is not None:
+            for attempt, proxy_url in enumerate(candidates):
+                client = self._make_client(proxy_url)
+                resp, is_404 = self._try_request(client, url, expect_json=expect_json, warm_before=need_cookies)
+                if is_404:
+                    client.close()
+                    return None
+                if resp is not None:
+                    log.info("ProxyScrape fallback succeeded via %s (attempt %d)", proxy_url, attempt + 1)
+                    with self._lock:
+                        self._proxy_client = client
+                        self._active_proxy = proxy_url
+                        self._proxy_warmed = True
+                    return resp
+                self.proxy_pool.mark_bad(proxy_url)
+                client.close()
+            with self._lock:
+                self._proxy_backoff_until = time.monotonic() + self.proxy_backoff_seconds
+            return None
+
+        def _probe(proxy_url: str):
+            c = self._make_client(proxy_url)
+            r, was_404 = self._try_request(c, url, expect_json=expect_json, warm_before=need_cookies)
+            return proxy_url, c, r, was_404
+
+        winner_resp: Optional[httpx.Response] = None
+        with ThreadPoolExecutor(max_workers=min(8, len(candidates))) as pool:
+            futs = [pool.submit(_probe, p) for p in candidates]
+            for fut in as_completed(futs):
+                proxy_url, client, resp, is_404 = fut.result()
+                if is_404:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+                    return None
+                if resp is not None and winner_resp is None:
+                    winner_resp = resp
+                    log.info("ProxyScrape fallback succeeded via %s", proxy_url)
+                    with self._lock:
+                        self._proxy_client = client
+                        self._active_proxy = proxy_url
+                        self._proxy_warmed = True
+                    break
+                else:
+                    if resp is None:
+                        self.proxy_pool.mark_bad(proxy_url)
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+
+        if winner_resp is None:
+            with self._lock:
+                self._proxy_backoff_until = time.monotonic() + self.proxy_backoff_seconds
+        return winner_resp
 
 
 _DEFAULT_SESSION: Optional[NseSessionManager] = None
