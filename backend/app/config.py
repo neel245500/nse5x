@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     proxyscrape_max_attempts: int = 5
     proxyscrape_cache_seconds: int = 300
 
+    # Render free-tier keep-alive self-ping (uses KEEP_ALIVE_URL or RENDER_EXTERNAL_URL)
+    keep_alive_enabled: bool = True
+    keep_alive_url: str = ""
+    keep_alive_interval_seconds: int = 600
+
     database_url: str = "sqlite:///./nse5x.db"
 
     scan_interval_seconds: int = 5

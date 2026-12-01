@@ -2,6 +2,44 @@
 @tailwind components;
 @tailwind utilities;
 
-body { font-family: Inter, system-ui, sans-serif; font-size: 13px; }
-.num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: right; }
-th { position: sticky; top: 0; background: #121821; z-index: 1; }
+@layer base {
+  body {
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    letter-spacing: -0.005em;
+  }
+}
+
+.num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: #0d121a;
+  z-index: 1;
+  border-bottom: 1px solid #1b2432;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Sleek institutional scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #070a0f;
+}
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}

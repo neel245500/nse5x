@@ -134,6 +134,26 @@ async def lifespan(app: FastAPI):
                   id="morning_reset", max_instances=1, coalesce=True)
     sched.add_job(market_eod_squareoff, CronTrigger(day_of_week="mon-fri", hour=15, minute=15, timezone=IST),
                   id="eod_squareoff", max_instances=1, coalesce=True)
+
+    keep_alive_target = (cfg.keep_alive_url or os.environ.get("RENDER_EXTERNAL_URL", "")).strip().rstrip("/")
+    if cfg.keep_alive_enabled and keep_alive_target:
+        def keep_alive_ping():
+            import httpx
+            try:
+                r = httpx.get(f"{keep_alive_target}/api/health", timeout=10.0, follow_redirects=True)
+                log.debug("Keep-alive ping %s/api/health -> %s", keep_alive_target, r.status_code)
+            except Exception as e:
+                log.debug("Keep-alive ping failed: %s", e)
+
+        sched.add_job(
+            keep_alive_ping,
+            IntervalTrigger(seconds=max(60, cfg.keep_alive_interval_seconds), timezone=IST),
+            id="keep_alive",
+            max_instances=1,
+            coalesce=True,
+        )
+        log.info("Render keep-alive active: pinging %s/api/health every %ds", keep_alive_target, cfg.keep_alive_interval_seconds)
+
     sched.start()
     def boot():
         try:

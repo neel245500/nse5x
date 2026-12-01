@@ -124,31 +124,31 @@ export default function StockAppHeader({
 
   return (
     <header className={`sticky top-0 z-40 border-b transition-colors ${
-      isDark ? "bg-slate-950/90 border-slate-800 backdrop-blur-md" : "bg-white/95 border-slate-200 backdrop-blur-md"
+      isDark ? "bg-[#070a0f]/95 border-slate-800/90 backdrop-blur-md" : "bg-white/95 border-slate-200 backdrop-blur-md"
     }`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-between h-16">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6">
+        <div className="flex items-center justify-between h-14">
           {/* Left: Brand + Nav */}
-          <div className="flex items-center gap-8">
+          <div className="flex items-center gap-6">
             {/* Logo */}
             <button 
               onClick={() => handleSelect("dashboard")} 
               className="flex items-center gap-2.5 text-left focus:outline-none group"
             >
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm bg-gradient-to-tr from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-                ▸
+              <span className="w-7 h-7 rounded flex items-center justify-center font-black text-xs bg-blue-600 text-white border border-blue-400/30 group-hover:bg-blue-500 transition-colors">
+                N5
               </span>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className={`font-bold tracking-tight text-base font-mono ${isDark ? "text-white" : "text-slate-900"}`}>
-                    StockApp
+                  <span className={`font-bold tracking-tight text-sm font-mono ${isDark ? "text-slate-100" : "text-slate-900"}`}>
+                    NSE5X
                   </span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-blue-500/10 text-blue-500 border border-blue-500/20">
-                    PRO
+                  <span className="px-1.5 py-0.5 rounded-sm text-[9px] font-mono font-semibold uppercase tracking-widest bg-slate-800 text-blue-400 border border-slate-700">
+                    DESK
                   </span>
                 </div>
-                <div className={`text-[11px] ${isDark ? "text-slate-400" : "text-slate-500"} leading-tight`}>
-                  Market Workbench
+                <div className={`text-[10px] font-mono uppercase tracking-wider ${isDark ? "text-slate-500" : "text-slate-500"} leading-tight`}>
+                  Institutional Terminal
                 </div>
               </div>
             </button>
@@ -159,61 +159,31 @@ export default function StockAppHeader({
                 onClick={() => handleSelect("dashboard")} 
                 className={navItemClass(currentView === "dashboard")}
               >
-                Dashboard
+                Overview
               </button>
 
-              {/* PRO Feature 1: PinPoint High-Conviction AI Setups */}
               <button
                 onClick={() => handleSelect("pinpoint")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer ${
-                  currentView === "pinpoint"
-                    ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-500/25"
-                    : isDark
-                      ? "text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 hover:bg-emerald-900/60"
-                      : "text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100"
-                }`}
+                className={navItemClass(currentView === "pinpoint")}
               >
-                <Target className="w-3.5 h-3.5" />
-                <span>PinPoint Setups</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-emerald-500 text-black">
-                  PRO AI
-                </span>
+                <Target className="w-3.5 h-3.5 text-emerald-400" />
+                <span>PinPoint</span>
               </button>
 
-              {/* PRO Feature 2: Institutional Money Flow & Order Blocks */}
               <button
                 onClick={() => handleSelect("money-flow")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer ${
-                  currentView === "money-flow"
-                    ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-500/25"
-                    : isDark
-                      ? "text-purple-400 bg-purple-950/40 border border-purple-800/40 hover:bg-purple-900/60"
-                      : "text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100"
-                }`}
+                className={navItemClass(currentView === "money-flow")}
               >
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
                 <span>Money Flow</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-amber-400 text-black">
-                  PRO VIP
-                </span>
               </button>
 
-              {/* High Win Rate Strategy: Volume Pullback (0.5% Retest + Cost-Lock) */}
               <button
                 onClick={() => handleSelect("volume-pullback")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer ${
-                  currentView === "volume-pullback"
-                    ? "bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-lg shadow-cyan-500/25"
-                    : isDark
-                      ? "text-cyan-400 bg-cyan-950/40 border border-cyan-800/40 hover:bg-cyan-900/60"
-                      : "text-cyan-700 bg-cyan-50 border border-cyan-200 hover:bg-cyan-100"
-                }`}
+                className={navItemClass(currentView === "volume-pullback")}
               >
-                <Target className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Volume Pullback</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-extrabold uppercase bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950">
-                  80% EDGE
-                </span>
+                <Activity className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Vol Pullback</span>
               </button>
 
               {/* Market Dropdown */}

@@ -36,87 +36,103 @@ export default function StockAppDashboard({
   onPromptAdminUnlock,
 }: Props) {
   const cardBg = isDark 
-    ? "bg-slate-900/80 border-slate-800/80 hover:border-slate-700" 
-    : "bg-white border-slate-200/80 hover:border-slate-300 shadow-sm";
+    ? "bg-[#0d121a] border-slate-800/90 hover:border-slate-700" 
+    : "bg-white border-slate-200 hover:border-slate-300 shadow-sm";
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner / Hero */}
-      <div className={`rounded-2xl p-6 border relative overflow-hidden ${
+    <div className="space-y-5">
+      {/* Institutional Telemetry & Command Header */}
+      <div className={`rounded-lg p-5 border ${
         isDark 
-          ? "bg-gradient-to-r from-blue-950/40 via-slate-900 to-indigo-950/30 border-blue-900/30" 
-          : "bg-gradient-to-r from-blue-50 via-indigo-50 to-white border-blue-100 shadow-sm"
+          ? "bg-[#0d121a] border-slate-800/90" 
+          : "bg-white border-slate-200 shadow-sm"
       }`}>
-        <div className="max-w-3xl">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-blue-500">
-              StockApp Workbench Active
-            </span>
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-emerald-400">
+                NSE India Direct Feed · Real-Time Desk
+              </span>
+            </div>
+            <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${isDark ? "text-slate-100" : "text-slate-900"}`}>
+              Institutional Equity &amp; Volume Intelligence
+            </h1>
+            <p className={`mt-1 text-xs sm:text-sm ${isDark ? "text-slate-400" : "text-slate-600"}`}>
+              Real-time NSE order-flow surveillance, 5X volume shockers, F&amp;O OI build-up matrix, block deals, and official exchange Bhavcopy.
+            </p>
           </div>
-          <h1 className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${isDark ? "text-white" : "text-slate-900"}`}>
-            Professional NSE Market Intelligence &amp; Scanners
-          </h1>
-          <p className={`mt-2 text-sm leading-relaxed ${isDark ? "text-slate-300" : "text-slate-600"}`}>
-            Live NSE market tracking, 5X volume shockers, active F&amp;O OI build-up matrix, institutional block deals, 
-            official exchange Bhavcopy, and corporate filings all synchronized in one professional workspace.
-          </p>
+
+          <div className="grid grid-cols-3 gap-2.5 shrink-0">
+            <div className={`px-3 py-2 rounded border ${isDark ? "bg-[#070a0f] border-slate-800" : "bg-slate-50 border-slate-200"}`}>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Universe</div>
+              <div className={`text-sm font-mono font-bold mt-0.5 ${isDark ? "text-slate-100" : "text-slate-900"}`}>{stocksCount || 0} EQ</div>
+            </div>
+            <div className={`px-3 py-2 rounded border ${isDark ? "bg-[#070a0f] border-slate-800" : "bg-slate-50 border-slate-200"}`}>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Data Mode</div>
+              <div className="text-sm font-mono font-bold mt-0.5 text-emerald-400">{status?.mode || "LIVE"}</div>
+            </div>
+            <div className={`px-3 py-2 rounded border ${isDark ? "bg-[#070a0f] border-slate-800" : "bg-slate-50 border-slate-200"}`}>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Engine</div>
+              <div className={`text-sm font-mono font-bold mt-0.5 ${isDark ? "text-blue-400" : "text-blue-600"}`}>{status?.status || "ACTIVE"}</div>
+            </div>
+          </div>
         </div>
 
         {/* 4 Fast Action Launchers */}
-        <div className="mt-5 pt-4 border-t border-slate-800/40 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+        <div className="mt-4 pt-4 border-t border-slate-800/70 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <button
             onClick={() => onNavigate("volume-shockers")}
-            className={`p-2.5 rounded-xl border text-left transition-all group flex items-center justify-between ${
-              isDark ? "bg-slate-900/90 border-slate-800 hover:bg-slate-800" : "bg-white border-slate-200 hover:bg-slate-50"
+            className={`p-3 rounded border border-l-2 border-l-blue-500 text-left transition-colors group flex items-center justify-between ${
+              isDark ? "bg-[#070a0f] border-slate-800 hover:bg-slate-900" : "bg-slate-50 border-slate-200 hover:bg-slate-100"
             }`}
           >
             <div>
-              <div className="text-[11px] font-semibold text-blue-500 flex items-center gap-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-blue-400 flex items-center gap-1">
                 <Flame className="w-3 h-3" />
                 <span>Volume Shockers</span>
               </div>
-              <div className={`text-xs font-bold mt-0.5 ${isDark ? "text-white" : "text-slate-900"}`}>5X+ Surges</div>
+              <div className={`text-xs font-semibold mt-0.5 ${isDark ? "text-slate-100" : "text-slate-900"}`}>5X+ Surges</div>
             </div>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-blue-400 transition-colors" />
           </button>
 
           <button
             onClick={() => onNavigate("active-fno")}
-            className={`p-2.5 rounded-xl border text-left transition-all group flex items-center justify-between ${
-              isDark ? "bg-slate-900/90 border-slate-800 hover:bg-slate-800" : "bg-white border-slate-200 hover:bg-slate-50"
+            className={`p-3 rounded border border-l-2 border-l-purple-500 text-left transition-colors group flex items-center justify-between ${
+              isDark ? "bg-[#070a0f] border-slate-800 hover:bg-slate-900" : "bg-slate-50 border-slate-200 hover:bg-slate-100"
             }`}
           >
             <div>
-              <div className="text-[11px] font-semibold text-purple-400 flex items-center gap-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-purple-400 flex items-center gap-1">
                 <Activity className="w-3 h-3" />
                 <span>Active F&amp;O</span>
               </div>
-              <div className={`text-xs font-bold mt-0.5 ${isDark ? "text-white" : "text-slate-900"}`}>15-Col Matrix</div>
+              <div className={`text-xs font-semibold mt-0.5 ${isDark ? "text-slate-100" : "text-slate-900"}`}>15-Col Matrix</div>
             </div>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-purple-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-purple-400 transition-colors" />
           </button>
 
           <button
             onClick={() => onNavigate("block-deals")}
-            className={`p-2.5 rounded-xl border text-left transition-all group flex items-center justify-between ${
-              isDark ? "bg-slate-900/90 border-slate-800 hover:bg-slate-800" : "bg-white border-slate-200 hover:bg-slate-50"
+            className={`p-3 rounded border border-l-2 border-l-amber-500 text-left transition-colors group flex items-center justify-between ${
+              isDark ? "bg-[#070a0f] border-slate-800 hover:bg-slate-900" : "bg-slate-50 border-slate-200 hover:bg-slate-100"
             }`}
           >
             <div>
-              <div className="text-[11px] font-semibold text-amber-500 flex items-center gap-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400 flex items-center gap-1">
                 <Zap className="w-3 h-3" />
                 <span>Block Deals</span>
               </div>
-              <div className={`text-xs font-bold mt-0.5 ${isDark ? "text-white" : "text-slate-900"}`}>Inst. Flows</div>
+              <div className={`text-xs font-semibold mt-0.5 ${isDark ? "text-slate-100" : "text-slate-900"}`}>Inst. Flows</div>
             </div>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 transition-colors" />
           </button>
 
           <button
             onClick={() => onNavigate("bhavdata")}
-            className={`p-2.5 rounded-xl border text-left transition-all group flex items-center justify-between ${
-              isDark ? "bg-slate-900/90 border-slate-800 hover:bg-slate-800" : "bg-white border-slate-200 hover:bg-slate-50"
+            className={`p-3 rounded border border-l-2 border-l-emerald-500 text-left transition-colors group flex items-center justify-between ${
+              isDark ? "bg-[#070a0f] border-slate-800 hover:bg-slate-900" : "bg-slate-50 border-slate-200 hover:bg-slate-100"
             }`}
           >
             <div>

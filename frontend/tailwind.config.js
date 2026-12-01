@@ -3,10 +3,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: "#0b0f14", panel: "#121821", line: "#1f2937", muted: "#8b98a9",
-        up: "#26a69a", down: "#ef5350", accent: "#4f8cff", warn: "#f5a524",
+        bg: "#070a0f",
+        panel: "#0d121a",
+        line: "#1b2432",
+        muted: "#7c8b9e",
+        up: "#10b981",
+        down: "#f43f5e",
+        accent: "#3b82f6",
+        warn: "#f59e0b",
       },
-      fontFamily: { mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"] },
+      fontFamily: {
+        sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+      },
     },
   },
   plugins: [],

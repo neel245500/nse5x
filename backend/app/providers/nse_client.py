@@ -47,6 +47,8 @@ BLOCKED_STATUS_CODES = {401, 403, 429, 503}
 
 def is_blocked_response(resp: httpx.Response, expect_json: bool = False) -> bool:
     """Return True if NSE returned an access-denied, rate-limit, or HTML challenge."""
+    if resp.status_code == 404:
+        return False
     if resp.status_code in BLOCKED_STATUS_CODES or resp.status_code >= 500:
         return True
     if resp.status_code != 200:
@@ -160,7 +162,9 @@ class NseSessionManager:
 
     def __init__(
         self,
-        timeout: float = 10.0,
+        timeout: float = 8.0,
+        proxy_timeout: float = 4.0,
+        direct_block_cooldown: float = 180.0,
         proxyscrape_enabled: bool = True,
         proxyscrape_api_url: str = DEFAULT_PROXYSCRAPE_URL,
         proxyscrape_max_attempts: int = 5,
@@ -169,6 +173,8 @@ class NseSessionManager:
         proxy_pool: Optional[ProxyScrapePool] = None,
     ):
         self.timeout = timeout
+        self.proxy_timeout = proxy_timeout
+        self.direct_block_cooldown = direct_block_cooldown
         self.proxyscrape_enabled = proxyscrape_enabled
         self.proxyscrape_max_attempts = max(1, proxyscrape_max_attempts)
         self._client_factory = client_factory
@@ -180,6 +186,7 @@ class NseSessionManager:
         self._lock = threading.Lock()
         self._direct_client: Optional[httpx.Client] = None
         self._direct_warmed: bool = False
+        self._host_blocked_until: dict[str, float] = {}
         self._proxy_client: Optional[httpx.Client] = None
         self._active_proxy: Optional[str] = None
         self._proxy_warmed: bool = False
@@ -189,7 +196,7 @@ class NseSessionManager:
             return self._client_factory(proxy_url)
         kwargs: dict = {
             "headers": NSE_HEADERS,
-            "timeout": self.timeout,
+            "timeout": self.proxy_timeout if proxy_url else self.timeout,
             "follow_redirects": True,
         }
         if proxy_url:
@@ -227,36 +234,49 @@ class NseSessionManager:
         url: str,
         expect_json: bool,
         warm_before: bool = False,
-    ) -> Optional[httpx.Response]:
-        if warm_before or self._needs_nse_cookies(url):
-            if warm_before:
-                self._warm_nse_cookies(client)
+    ) -> tuple[Optional[httpx.Response], bool]:
+        """Return (response_or_None, was_not_found_404)."""
+        if warm_before:
+            self._warm_nse_cookies(client)
         try:
             resp = client.get(url, headers=NSE_HEADERS)
         except httpx.HTTPError as e:
             log.debug("NSE HTTP error for %s: %s", url, e)
-            return None
+            return None, False
+        if resp.status_code == 404:
+            return None, True
         if is_blocked_response(resp, expect_json=expect_json):
             log.debug("NSE blocked/invalid response (%s) for %s", resp.status_code, url)
-            return None
-        return resp
+            return None, False
+        return resp, False
 
     def get(self, url: str, expect_json: bool = False) -> Optional[httpx.Response]:
         """Fetch URL directly from NSE; if blocked, retry via ProxyScrape proxies."""
         need_cookies = self._needs_nse_cookies(url)
+        host = urlparse(url).netloc.lower()
+        now = time.monotonic()
 
-        # 1. Try direct NSE connection first
-        direct_client = self._get_direct_client(force_warm=False)
-        if need_cookies and not direct_client.cookies:
-            self._warm_nse_cookies(direct_client)
-        resp = self._try_request(direct_client, url, expect_json=expect_json)
-        if resp is not None:
-            return resp
+        with self._lock:
+            direct_in_cooldown = now < self._host_blocked_until.get(host, 0.0)
+
+        # 1. Try direct NSE connection first (unless host is in block cooldown)
+        if not direct_in_cooldown:
+            direct_client = self._get_direct_client(force_warm=False)
+            if need_cookies and not direct_client.cookies:
+                self._warm_nse_cookies(direct_client)
+            resp, is_404 = self._try_request(direct_client, url, expect_json=expect_json)
+            if is_404:
+                return None
+            if resp is not None:
+                return resp
+            with self._lock:
+                self._host_blocked_until[host] = time.monotonic() + self.direct_block_cooldown
 
         if not self.proxyscrape_enabled:
             return None
 
-        log.info("Direct NSE request blocked/failed for %s; switching to ProxyScrape API fallback", url)
+        if not direct_in_cooldown:
+            log.info("Direct NSE request blocked/failed for %s; switching to ProxyScrape API fallback", url)
 
         # 2. Reuse active working proxy if we already have one
         with self._lock:
@@ -265,12 +285,14 @@ class NseSessionManager:
             proxy_warmed = self._proxy_warmed
 
         if active_client is not None and active_proxy is not None:
-            resp = self._try_request(
+            resp, is_404 = self._try_request(
                 active_client,
                 url,
                 expect_json=expect_json,
                 warm_before=(need_cookies and not proxy_warmed),
             )
+            if is_404:
+                return None
             if resp is not None:
                 with self._lock:
                     self._proxy_warmed = True
@@ -289,12 +311,18 @@ class NseSessionManager:
                 log.warning("ProxyScrape pool returned no available proxies")
                 break
             client = self._make_client(proxy_url)
-            resp = self._try_request(
+            resp, is_404 = self._try_request(
                 client,
                 url,
                 expect_json=expect_json,
                 warm_before=need_cookies,
             )
+            if is_404:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+                return None
             if resp is not None:
                 log.info("ProxyScrape fallback succeeded via %s (attempt %d)", proxy_url, attempt + 1)
                 with self._lock:

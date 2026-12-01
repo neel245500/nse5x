@@ -81,6 +81,19 @@ def test_blocked_nse_falls_back_to_proxyscrape_and_rotates():
     assert mgr._active_proxy == "http://10.0.0.2:8080"
 
 
+def test_404_does_not_trigger_proxyscrape():
+    proxy_calls = []
+    pool = ProxyScrapePool(fetcher=lambda url: proxy_calls.append(url) or "1.2.3.4:8080")
+    mgr = NseSessionManager(
+        proxyscrape_enabled=True,
+        client_factory=lambda proxy: _FakeClient(lambda url: _FakeResponse(404, "Not Found")),
+        proxy_pool=pool,
+    )
+    resp = mgr.get("https://archives.nseindia.com/products/content/sec_bhavdata_full_01122026.csv")
+    assert resp is None
+    assert proxy_calls == []
+
+
 def test_nse_live_provider_fetch_quotes_from_nse_only():
     as_of = datetime(2026, 12, 1, 11, 15, 0, tzinfo=IST)
 

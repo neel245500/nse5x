@@ -255,7 +255,7 @@ class NseLiveProvider(MarketDataProvider):
                     out[q.symbol] = q
 
         missing = [s for s in unique_syms if s not in out]
-        if missing and self.max_single_quote_fallbacks > 0:
+        if missing and self.max_single_quote_fallbacks > 0 and (out or len(unique_syms) <= 10):
             to_fetch = missing[: self.max_single_quote_fallbacks]
             with ThreadPoolExecutor(max_workers=5) as pool:
                 futures = {pool.submit(self._fetch_single_quote, sym, as_of): sym for sym in to_fetch}
