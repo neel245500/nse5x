@@ -1,72 +1,80 @@
 """LIVE provider for National Stock Exchange of India (NSE).
 
-Fetches active NSE equity universe from NSE India official archives,
-previous-session reference data from NSE official Bhavcopy,
-and real-time quotes via Yahoo Finance NSE feed (.NS).
-No API key required. Uses real exchange market data.
+Fetches all market data exclusively from official NSE India endpoints:
+- Equity universe from NSE official archives
+- Previous-session reference data from NSE official Bhavcopy
+- Real-time equity quotes from NSE India APIs (equity-stockIndices & quote-equity)
+
+When NSE blocks direct requests (401/403/429/503 or HTML challenge),
+automatically falls back to the ProxyScrape API via NseSessionManager.
 """
 from __future__ import annotations
 
 import csv
 import io
 import logging
-import threading
-import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-import httpx
-
 from ..engine import IST
 from .base import InstrumentInfo, MarketDataProvider, ProviderError, Quote, RefData
+from .nse_client import NseSessionManager, get_nse_session
 
 log = logging.getLogger(__name__)
 
 ETF_HINTS = ("ETF", "BEES", "LIQUID", "GOLDBEES", "NIFTY", "SENSEX", "FUND", "INDEX", "INVIT", "REIT")
-DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+NSE_BULK_QUOTE_INDICES = (
+    "NIFTY%20500",
+    "NIFTY%20TOTAL%20MARKET",
+    "SECURITIES%20IN%20F%26O",
+)
+
+_NSE_TIME_FORMATS = (
+    "%d-%b-%Y %H:%M:%S",
+    "%d-%b-%Y %H:%M",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+)
+
+
+def _parse_nse_timestamp(raw: Optional[str], fallback: datetime) -> datetime:
+    if not raw or not isinstance(raw, str):
+        return fallback
+    cleaned = raw.strip()
+    for fmt in _NSE_TIME_FORMATS:
+        try:
+            dt = datetime.strptime(cleaned, fmt)
+            return dt.replace(tzinfo=IST)
+        except ValueError:
+            continue
+    return fallback
+
+
+def _to_float(val) -> Optional[float]:
+    if val is None or val == "" or val == "-":
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
 
 
 class NseLiveProvider(MarketDataProvider):
     mode = "LIVE"
     name = "nse-live"
 
-    def __init__(self, timeout: float = 6.0):
+    def __init__(
+        self,
+        timeout: float = 10.0,
+        session: Optional[NseSessionManager] = None,
+        max_single_quote_fallbacks: int = 25,
+    ):
         self.timeout = timeout
-        self.headers = {"User-Agent": DEFAULT_UA, "Accept": "*/*"}
-        self._crumb_lock = threading.Lock()
-        self._client: Optional[httpx.Client] = None
-        self._crumb: Optional[str] = None
-        self._quote_client = httpx.Client(
-            headers=self.headers,
-            timeout=timeout,
-            limits=httpx.Limits(max_keepalive_connections=50, max_connections=60),
-            follow_redirects=True,
-        )
-
-    def _get_yfinance_client(self) -> tuple[httpx.Client, str]:
-        with self._crumb_lock:
-            if self._client is not None and self._crumb:
-                return self._client, self._crumb
-            client = httpx.Client(headers=self.headers, timeout=self.timeout, follow_redirects=True)
-            try:
-                client.get("https://fc.yahoo.com")
-                crumb_resp = client.get("https://query2.finance.yahoo.com/v1/test/getcrumb")
-                if crumb_resp.status_code == 200 and crumb_resp.text.strip():
-                    self._crumb = crumb_resp.text.strip()
-                    self._client = client
-                    return self._client, self._crumb
-            except Exception as e:
-                log.warning("Failed to obtain Yahoo Finance crumb: %s", e)
-            self._client = client
-            self._crumb = ""
-            return self._client, self._crumb
-
-    def _reset_crumb(self):
-        with self._crumb_lock:
-            self._client = None
-            self._crumb = None
+        self.session = session or get_nse_session()
+        self.max_single_quote_fallbacks = max_single_quote_fallbacks
 
     # --- Universe -------------------------------------------------------------------------------
     def fetch_universe(self) -> list[InstrumentInfo]:
@@ -77,14 +85,10 @@ class NseLiveProvider(MarketDataProvider):
         ]
         text = ""
         for url in urls:
-            try:
-                with httpx.Client(headers=self.headers, follow_redirects=True, timeout=15.0) as client:
-                    r = client.get(url)
-                    if r.status_code == 200 and len(r.text) > 1000:
-                        text = r.text
-                        break
-            except Exception as e:
-                log.warning("Failed to fetch universe from %s: %s", url, e)
+            r = self.session.get(url, expect_json=False)
+            if r is not None and len(r.text) > 1000:
+                text = r.text
+                break
 
         if not text:
             raise ProviderError("Failed to fetch NSE universe from official sources")
@@ -116,21 +120,16 @@ class NseLiveProvider(MarketDataProvider):
         """Fetch official NSE daily Bhavcopy to get previous session close & volume."""
         bhav_text = ""
         actual_date = prev_session
-        headers = dict(self.headers)
-        with httpx.Client(headers=headers, follow_redirects=True, timeout=20.0) as client:
-            for offset in range(8):
-                cand_date = prev_session - timedelta(days=offset)
-                d_str = cand_date.strftime("%d%m%Y")
-                url = f"https://archives.nseindia.com/products/content/sec_bhavdata_full_{d_str}.csv"
-                try:
-                    r = client.get(url)
-                    if r.status_code == 200 and len(r.text) > 5000:
-                        bhav_text = r.text
-                        actual_date = cand_date
-                        log.info("Loaded official NSE Bhavcopy for %s (%s bytes)", cand_date, len(r.text))
-                        break
-                except Exception as e:
-                    log.debug("Bhavcopy not available for %s: %s", cand_date, e)
+        for offset in range(8):
+            cand_date = prev_session - timedelta(days=offset)
+            d_str = cand_date.strftime("%d%m%Y")
+            url = f"https://archives.nseindia.com/products/content/sec_bhavdata_full_{d_str}.csv"
+            r = self.session.get(url, expect_json=False)
+            if r is not None and len(r.text) > 5000:
+                bhav_text = r.text
+                actual_date = cand_date
+                log.info("Loaded official NSE Bhavcopy for %s (%s bytes)", cand_date, len(r.text))
+                break
 
         out: dict[str, RefData] = {}
         if bhav_text:
@@ -143,70 +142,127 @@ class NseLiveProvider(MarketDataProvider):
                 sym = clean.get("SYMBOL", "").upper()
                 if not sym:
                     continue
-                try:
-                    close_val = clean.get("CLOSE_PRICE") or clean.get("LAST_PRICE") or clean.get("PREV_CLOSE")
-                    vol_val = clean.get("TTL_TRD_QNTY")
-                    pc = float(close_val) if close_val else None
-                    pv = float(vol_val) if vol_val else None
-                    if pc is not None and pv is not None:
-                        out[sym] = RefData(pc, pv, actual_date.isoformat())
-                except (ValueError, TypeError):
-                    continue
+                close_val = clean.get("CLOSE_PRICE") or clean.get("LAST_PRICE") or clean.get("PREV_CLOSE")
+                vol_val = clean.get("TTL_TRD_QNTY")
+                pc = _to_float(close_val)
+                pv = _to_float(vol_val)
+                if pc is not None and pv is not None:
+                    out[sym] = RefData(pc, pv, actual_date.isoformat())
 
         log.info("Loaded reference for %d stocks from Bhavcopy", len(out))
         return out
 
-    # --- Live quotes ---------------------------------------------------------------------------
-    def fetch_quotes(self, symbols: list[str], as_of: datetime) -> dict[str, Quote]:
-        """Fetch live quotes from Yahoo Finance v8 chart feed (ultra-fast, unblocked & pooled)."""
-        out: dict[str, Quote] = {}
-        unique_syms = list(dict.fromkeys(symbols))
+    # --- Live quotes (NSE India only, ProxyScrape fallback on block) ----------------------------
+    @staticmethod
+    def _quote_from_index_item(item: dict, as_of: datetime) -> Optional[Quote]:
+        sym = (item.get("symbol") or "").strip().upper()
+        if not sym:
+            return None
+        ltp = _to_float(item.get("lastPrice"))
+        if ltp is None:
+            return None
+        prev_c = _to_float(item.get("previousClose"))
+        vol = _to_float(item.get("totalTradedVolume"))
+        open_p = _to_float(item.get("open"))
+        high_p = _to_float(item.get("dayHigh"))
+        low_p = _to_float(item.get("dayLow"))
+        chg = _to_float(item.get("change"))
+        if chg is None and prev_c is not None:
+            chg = ltp - prev_c
+        chg_pct = _to_float(item.get("pChange"))
+        qt = _parse_nse_timestamp(item.get("lastUpdateTime"), as_of)
 
-        def fetch_single(sym: str) -> Optional[Quote]:
-            encoded = urllib.parse.quote(sym)
-            urls = [
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}.NS?range=1d&interval=1d",
-                f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}.NS?range=1d&interval=1d",
-            ]
-            for url in urls:
-                try:
-                    r = self._quote_client.get(url)
-                    if r.status_code == 200:
-                        data = r.json()
-                        res = data.get("chart", {}).get("result")
-                        if res and len(res) > 0:
-                            meta = res[0].get("meta", {})
-                            ltp = meta.get("regularMarketPrice")
-                            vol = meta.get("regularMarketVolume")
-                            prev_c = meta.get("chartPreviousClose")
-                            high_p = meta.get("regularMarketDayHigh")
-                            low_p = meta.get("regularMarketDayLow")
-                            chg_pct = meta.get("regularMarketChangePercent")
-                            ts = meta.get("regularMarketTime")
-                            qt = datetime.fromtimestamp(ts, tz=IST) if ts else as_of
-                            chg = (float(ltp) - float(prev_c)) if (ltp is not None and prev_c is not None) else None
+        return Quote(
+            symbol=sym,
+            ltp=ltp,
+            volume=vol,
+            quote_time=qt,
+            prev_close=prev_c,
+            open=open_p,
+            high=high_p,
+            low=low_p,
+            change=chg,
+            change_pct=chg_pct,
+        )
 
-                            return Quote(
-                                symbol=sym,
-                                ltp=float(ltp) if ltp is not None else None,
-                                volume=float(vol) if vol is not None else None,
-                                quote_time=qt,
-                                prev_close=float(prev_c) if prev_c is not None else None,
-                                high=float(high_p) if high_p is not None else None,
-                                low=float(low_p) if low_p is not None else None,
-                                change=float(chg) if chg is not None else None,
-                                change_pct=float(chg_pct) if chg_pct is not None else None,
-                            )
-                except Exception:
-                    continue
+    def _fetch_single_quote(self, sym: str, as_of: datetime) -> Optional[Quote]:
+        encoded = urllib.parse.quote(sym)
+        url = f"https://www.nseindia.com/api/quote-equity?symbol={encoded}"
+        r = self.session.get(url, expect_json=True)
+        if r is None:
+            return None
+        try:
+            payload = r.json()
+        except Exception:
             return None
 
-        with ThreadPoolExecutor(max_workers=30) as pool:
-            futures = {pool.submit(fetch_single, sym): sym for sym in unique_syms}
-            for fut in as_completed(futures):
-                q = fut.result()
-                if q and q.ltp is not None:
+        price_info = payload.get("priceInfo") or {}
+        meta = payload.get("metadata") or {}
+        intraday = price_info.get("intraDayHighLow") or {}
+        pre_open = payload.get("preOpenMarket") or {}
+
+        ltp = _to_float(price_info.get("lastPrice"))
+        if ltp is None:
+            return None
+        prev_c = _to_float(price_info.get("previousClose"))
+        open_p = _to_float(price_info.get("open"))
+        high_p = _to_float(intraday.get("max"))
+        low_p = _to_float(intraday.get("min"))
+        vwap = _to_float(price_info.get("vwap"))
+        chg = _to_float(price_info.get("change"))
+        if chg is None and prev_c is not None:
+            chg = ltp - prev_c
+        chg_pct = _to_float(price_info.get("pChange"))
+        vol = _to_float(pre_open.get("totalTradedVolume"))
+        qt = _parse_nse_timestamp(meta.get("lastUpdateTime"), as_of)
+
+        return Quote(
+            symbol=sym,
+            ltp=ltp,
+            volume=vol,
+            quote_time=qt,
+            prev_close=prev_c,
+            vwap=vwap,
+            open=open_p,
+            high=high_p,
+            low=low_p,
+            change=chg,
+            change_pct=chg_pct,
+        )
+
+    def fetch_quotes(self, symbols: list[str], as_of: datetime) -> dict[str, Quote]:
+        """Fetch live quotes exclusively from NSE India (with ProxyScrape fallback on block)."""
+        unique_syms = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))
+        requested = set(unique_syms)
+        out: dict[str, Quote] = {}
+        if not requested:
+            return out
+
+        for idx_name in NSE_BULK_QUOTE_INDICES:
+            if len(out) >= len(requested):
+                break
+            url = f"https://www.nseindia.com/api/equity-stockIndices?index={idx_name}"
+            r = self.session.get(url, expect_json=True)
+            if r is None:
+                continue
+            try:
+                data = r.json()
+            except Exception:
+                continue
+            for item in data.get("data") or []:
+                q = self._quote_from_index_item(item, as_of)
+                if q and q.symbol in requested and q.symbol not in out:
                     out[q.symbol] = q
+
+        missing = [s for s in unique_syms if s not in out]
+        if missing and self.max_single_quote_fallbacks > 0:
+            to_fetch = missing[: self.max_single_quote_fallbacks]
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                futures = {pool.submit(self._fetch_single_quote, sym, as_of): sym for sym in to_fetch}
+                for fut in as_completed(futures):
+                    q = fut.result()
+                    if q and q.ltp is not None:
+                        out[q.symbol] = q
 
         log.info("NSE Live: fetched %d live quotes out of %d requested symbols", len(out), len(unique_syms))
         return out

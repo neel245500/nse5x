@@ -8,7 +8,15 @@ class Settings(BaseSettings):
 
     # LIVE or DEMO. DEMO uses synthetic data and is labelled as such everywhere.
     data_mode: str = "DEMO"
-    provider: str = "kite"  # live provider name (currently: kite)
+    provider: str = "nse-live"  # live provider name (nse-live or kite)
+
+    proxyscrape_enabled: bool = True
+    proxyscrape_api_url: str = (
+        "https://api.proxyscrape.com/v2/"
+        "?request=displayproxies&protocol=http&timeout=5000&country=all&ssl=yes&anonymity=all"
+    )
+    proxyscrape_max_attempts: int = 5
+    proxyscrape_cache_seconds: int = 300
 
     database_url: str = "sqlite:///./nse5x.db"
 

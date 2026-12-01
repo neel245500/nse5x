@@ -1046,20 +1046,20 @@ def get_bhavdata(
     if cache_key not in _BHAVCOPY_CACHE:
         bhav_text = ""
         actual_trade_date = trade_date
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-        with httpx.Client(headers=headers, timeout=10.0, follow_redirects=True) as client:
-            for offset in range(8):
-                cand_date = dt_obj - timedelta(days=offset)
-                cand_ddmmyyyy = cand_date.strftime("%d%m%Y")
-                url = f"https://archives.nseindia.com/products/content/sec_bhavdata_full_{cand_ddmmyyyy}.csv"
-                try:
-                    resp = client.get(url)
-                    if resp.status_code == 200 and len(resp.text) > 2000:
-                        bhav_text = resp.text
-                        actual_trade_date = cand_date.strftime("%Y-%m-%d")
-                        break
-                except Exception as e:
-                    log.debug("Could not download bhavcopy for %s: %s", cand_date, e)
+        from .providers.nse_client import get_nse_session
+        nse_sess = get_nse_session()
+        for offset in range(8):
+            cand_date = dt_obj - timedelta(days=offset)
+            cand_ddmmyyyy = cand_date.strftime("%d%m%Y")
+            url = f"https://archives.nseindia.com/products/content/sec_bhavdata_full_{cand_ddmmyyyy}.csv"
+            try:
+                resp = nse_sess.get(url, expect_json=False)
+                if resp is not None and len(resp.text) > 2000:
+                    bhav_text = resp.text
+                    actual_trade_date = cand_date.strftime("%Y-%m-%d")
+                    break
+            except Exception as e:
+                log.debug("Could not download bhavcopy for %s: %s", cand_date, e)
 
         trade_date = actual_trade_date
         parsed_rows = []
@@ -1176,33 +1176,30 @@ def get_nse_announcements(
     global _ANNOUNCEMENTS_CACHE, _ANNOUNCEMENTS_CACHE_TIME
     now_ts = time.time()
     if not _ANNOUNCEMENTS_CACHE or (now_ts - _ANNOUNCEMENTS_CACHE_TIME) > 60.0:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "*/*",
-            "Referer": "https://www.nseindia.com/",
-        }
         try:
-            with httpx.Client(headers=headers, follow_redirects=True, timeout=10.0) as client:
-                client.get("https://www.nseindia.com")
-                r = client.get("https://www.nseindia.com/api/corporate-announcements?index=equities")
-                if r.status_code == 200:
-                    items = r.json()
-                    parsed = []
-                    for it in items:
-                        sym = it.get("symbol", "")
-                        comp = it.get("sm_name") or NSE_500_COMPANIES.get(sym, {}).get("name") or sym
-                        parsed.append({
-                            "symbol": sym,
-                            "company_name": comp,
-                            "subject": it.get("desc", ""),
-                            "broadcast_datetime": it.get("an_dt", ""),
-                            "attachment_url": it.get("attchmntFile", ""),
-                            "attachment_size": it.get("attFileSize", ""),
-                            "details": it.get("attFilePath") or it.get("desc", ""),
-                        })
-                    if parsed:
-                        _ANNOUNCEMENTS_CACHE = parsed
-                        _ANNOUNCEMENTS_CACHE_TIME = now_ts
+            from .providers.nse_client import get_nse_session
+            r = get_nse_session().get(
+                "https://www.nseindia.com/api/corporate-announcements?index=equities",
+                expect_json=True,
+            )
+            if r is not None:
+                items = r.json()
+                parsed = []
+                for it in items:
+                    sym = it.get("symbol", "")
+                    comp = it.get("sm_name") or NSE_500_COMPANIES.get(sym, {}).get("name") or sym
+                    parsed.append({
+                        "symbol": sym,
+                        "company_name": comp,
+                        "subject": it.get("desc", ""),
+                        "broadcast_datetime": it.get("an_dt", ""),
+                        "attachment_url": it.get("attchmntFile", ""),
+                        "attachment_size": it.get("attFileSize", ""),
+                        "details": it.get("attFilePath") or it.get("desc", ""),
+                    })
+                if parsed:
+                    _ANNOUNCEMENTS_CACHE = parsed
+                    _ANNOUNCEMENTS_CACHE_TIME = now_ts
         except Exception as e:
             log.warning("NSE announcements fetch error: %s", e)
 
@@ -1694,31 +1691,28 @@ def get_company_meetings(
     global _BOARD_MEETINGS_CACHE, _BOARD_MEETINGS_CACHE_TIME
     now_ts = time.time()
     if not _BOARD_MEETINGS_CACHE or (now_ts - _BOARD_MEETINGS_CACHE_TIME) > 60.0:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "*/*",
-            "Referer": "https://www.nseindia.com/",
-        }
         try:
-            with httpx.Client(headers=headers, follow_redirects=True, timeout=10.0) as client:
-                client.get("https://www.nseindia.com")
-                r = client.get("https://www.nseindia.com/api/corporate-board-meetings?index=equities")
-                if r.status_code == 200:
-                    items = r.json()
-                    parsed = []
-                    for it in items:
-                        sym = it.get("bm_symbol", "")
-                        comp = it.get("sm_name") or NSE_500_COMPANIES.get(sym, {}).get("name") or sym
-                        parsed.append({
-                            "symbol": sym,
-                            "company_name": comp,
-                            "meeting_date": it.get("bm_date", ""),
-                            "purpose": it.get("bm_purpose", ""),
-                            "description": it.get("bm_desc", ""),
-                        })
-                    if parsed:
-                        _BOARD_MEETINGS_CACHE = parsed
-                        _BOARD_MEETINGS_CACHE_TIME = now_ts
+            from .providers.nse_client import get_nse_session
+            r = get_nse_session().get(
+                "https://www.nseindia.com/api/corporate-board-meetings?index=equities",
+                expect_json=True,
+            )
+            if r is not None:
+                items = r.json()
+                parsed = []
+                for it in items:
+                    sym = it.get("bm_symbol", "")
+                    comp = it.get("sm_name") or NSE_500_COMPANIES.get(sym, {}).get("name") or sym
+                    parsed.append({
+                        "symbol": sym,
+                        "company_name": comp,
+                        "meeting_date": it.get("bm_date", ""),
+                        "purpose": it.get("bm_purpose", ""),
+                        "description": it.get("bm_desc", ""),
+                    })
+                if parsed:
+                    _BOARD_MEETINGS_CACHE = parsed
+                    _BOARD_MEETINGS_CACHE_TIME = now_ts
         except Exception as e:
             log.warning("NSE board meetings fetch error: %s", e)
 

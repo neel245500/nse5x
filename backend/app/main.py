@@ -56,7 +56,7 @@ def build_provider(cfg: Settings) -> MarketDataProvider:
             log.info("Kite API credentials not configured; using NseLiveProvider for live NSE exchange data")
             from .providers.nse_live import NseLiveProvider
             return NseLiveProvider()
-        if cfg.provider in ("nse", "nse-live", "live", "yahoo"):
+        if cfg.provider in ("nse", "nse-live", "live"):
             from .providers.nse_live import NseLiveProvider
             return NseLiveProvider()
         raise RuntimeError(f"Unknown provider {cfg.provider!r}")
