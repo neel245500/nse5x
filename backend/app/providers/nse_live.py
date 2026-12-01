@@ -3,7 +3,7 @@
 Fetches all market data exclusively from official NSE India endpoints:
 - Equity universe from NSE official archives
 - Previous-session reference data from NSE official Bhavcopy
-- Real-time equity quotes from NSE India APIs (equity-stockIndices & quote-equity)
+- Real-time equity quotes from NSE India NextApi (GetQuoteApi) & live market feeds
 
 When NSE blocks direct requests (401/403/429/503 or HTML challenge),
 automatically falls back to the ProxyScrape API via NseSessionManager.
@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import threading
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
@@ -26,10 +27,10 @@ log = logging.getLogger(__name__)
 
 ETF_HINTS = ("ETF", "BEES", "LIQUID", "GOLDBEES", "NIFTY", "SENSEX", "FUND", "INDEX", "INVIT", "REIT")
 
-NSE_BULK_QUOTE_INDICES = (
-    "NIFTY%20500",
-    "NIFTY%20TOTAL%20MARKET",
-    "SECURITIES%20IN%20F%26O",
+NSE_BULK_VARIATION_URLS = (
+    "https://www.nseindia.com/api/live-analysis-variations?index=gainers",
+    "https://www.nseindia.com/api/live-analysis-variations?index=loosers",
+    "https://www.nseindia.com/api/live-analysis-volume-gainers",
 )
 
 _NSE_TIME_FORMATS = (
@@ -70,11 +71,14 @@ class NseLiveProvider(MarketDataProvider):
         self,
         timeout: float = 10.0,
         session: Optional[NseSessionManager] = None,
-        max_single_quote_fallbacks: int = 25,
+        batch_size: int = 60,
     ):
         self.timeout = timeout
         self.session = session or get_nse_session()
-        self.max_single_quote_fallbacks = max_single_quote_fallbacks
+        self.batch_size = max(1, batch_size)
+        self._cache_lock = threading.Lock()
+        self._quote_cache: dict[str, Quote] = {}
+        self._batch_cursor: int = 0
 
     # --- Universe -------------------------------------------------------------------------------
     def fetch_universe(self) -> list[InstrumentInfo]:
@@ -152,24 +156,24 @@ class NseLiveProvider(MarketDataProvider):
         log.info("Loaded reference for %d stocks from Bhavcopy", len(out))
         return out
 
-    # --- Live quotes (NSE India only, ProxyScrape fallback on block) ----------------------------
+    # --- Quote Parsers --------------------------------------------------------------------------
     @staticmethod
-    def _quote_from_index_item(item: dict, as_of: datetime) -> Optional[Quote]:
+    def _quote_from_flat_item(item: dict, as_of: datetime) -> Optional[Quote]:
         sym = (item.get("symbol") or "").strip().upper()
         if not sym:
             return None
-        ltp = _to_float(item.get("lastPrice"))
+        ltp = _to_float(item.get("lastPrice") or item.get("ltp"))
         if ltp is None:
             return None
-        prev_c = _to_float(item.get("previousClose"))
-        vol = _to_float(item.get("totalTradedVolume"))
-        open_p = _to_float(item.get("open"))
-        high_p = _to_float(item.get("dayHigh"))
-        low_p = _to_float(item.get("dayLow"))
+        prev_c = _to_float(item.get("previousClose") or item.get("prev_price"))
+        vol = _to_float(item.get("totalTradedVolume") or item.get("trade_quantity"))
+        open_p = _to_float(item.get("open") or item.get("open_price"))
+        high_p = _to_float(item.get("dayHigh") or item.get("high_price"))
+        low_p = _to_float(item.get("dayLow") or item.get("low_price"))
         chg = _to_float(item.get("change"))
         if chg is None and prev_c is not None:
             chg = ltp - prev_c
-        chg_pct = _to_float(item.get("pChange"))
+        chg_pct = _to_float(item.get("pChange") or item.get("perChange"))
         qt = _parse_nse_timestamp(item.get("lastUpdateTime"), as_of)
 
         return Quote(
@@ -185,36 +189,33 @@ class NseLiveProvider(MarketDataProvider):
             change_pct=chg_pct,
         )
 
-    def _fetch_single_quote(self, sym: str, as_of: datetime) -> Optional[Quote]:
-        encoded = urllib.parse.quote(sym)
-        url = f"https://www.nseindia.com/api/quote-equity?symbol={encoded}"
-        r = self.session.get(url, expect_json=True)
-        if r is None:
+    @staticmethod
+    def _quote_from_nextapi_payload(sym: str, payload: dict, as_of: datetime) -> Optional[Quote]:
+        eq_list = payload.get("equityResponse")
+        if not eq_list or not isinstance(eq_list, list):
             return None
-        try:
-            payload = r.json()
-        except Exception:
-            return None
+        item = eq_list[0] or {}
+        meta = item.get("metaData") or {}
+        trade = item.get("tradeInfo") or {}
+        order_book = item.get("orderBook") or {}
 
-        price_info = payload.get("priceInfo") or {}
-        meta = payload.get("metadata") or {}
-        intraday = price_info.get("intraDayHighLow") or {}
-        pre_open = payload.get("preOpenMarket") or {}
-
-        ltp = _to_float(price_info.get("lastPrice"))
+        ltp = _to_float(trade.get("lastPrice"))
         if ltp is None:
             return None
-        prev_c = _to_float(price_info.get("previousClose"))
-        open_p = _to_float(price_info.get("open"))
-        high_p = _to_float(intraday.get("max"))
-        low_p = _to_float(intraday.get("min"))
-        vwap = _to_float(price_info.get("vwap"))
-        chg = _to_float(price_info.get("change"))
+        prev_c = _to_float(meta.get("previousClose") or trade.get("basePrice"))
+        vol = _to_float(trade.get("totalTradedVolume"))
+        open_p = _to_float(meta.get("open"))
+        high_p = _to_float(meta.get("dayHigh"))
+        low_p = _to_float(meta.get("dayLow"))
+        vwap = _to_float(meta.get("averagePrice"))
+        chg = _to_float(meta.get("change"))
         if chg is None and prev_c is not None:
             chg = ltp - prev_c
-        chg_pct = _to_float(price_info.get("pChange"))
-        vol = _to_float(pre_open.get("totalTradedVolume"))
-        qt = _parse_nse_timestamp(meta.get("lastUpdateTime"), as_of)
+        chg_pct = _to_float(meta.get("pChange"))
+        buy_qty = _to_float(order_book.get("totalBuyQuantity"))
+        sell_qty = _to_float(order_book.get("totalSellQuantity"))
+        mcap = _to_float(trade.get("totalMarketCap"))
+        qt = _parse_nse_timestamp(item.get("lastUpdateTime"), as_of)
 
         return Quote(
             symbol=sym,
@@ -222,50 +223,99 @@ class NseLiveProvider(MarketDataProvider):
             volume=vol,
             quote_time=qt,
             prev_close=prev_c,
+            buy_quantity=buy_qty,
+            sell_quantity=sell_qty,
             vwap=vwap,
             open=open_p,
             high=high_p,
             low=low_p,
             change=chg,
             change_pct=chg_pct,
+            market_cap=mcap,
         )
 
-    def fetch_quotes(self, symbols: list[str], as_of: datetime) -> dict[str, Quote]:
-        """Fetch live quotes exclusively from NSE India (with ProxyScrape fallback on block)."""
-        unique_syms = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))
-        requested = set(unique_syms)
-        out: dict[str, Quote] = {}
-        if not requested:
-            return out
+    def _fetch_single_quote(self, sym: str, as_of: datetime) -> Optional[Quote]:
+        encoded = urllib.parse.quote(sym)
+        url = (
+            "https://www.nseindia.com/api/NextApi/apiClient/GetQuoteApi"
+            f"?functionName=getSymbolData&marketType=N&series=EQ&symbol={encoded}"
+        )
+        r = self.session.get(url, expect_json=True)
+        if r is None:
+            return None
+        try:
+            payload = r.json()
+        except Exception:
+            return None
+        return self._quote_from_nextapi_payload(sym, payload, as_of)
 
-        for idx_name in NSE_BULK_QUOTE_INDICES:
-            if len(out) >= len(requested):
-                break
-            url = f"https://www.nseindia.com/api/equity-stockIndices?index={idx_name}"
+    def _fetch_bulk_variations(self, requested: set[str], as_of: datetime) -> dict[str, Quote]:
+        out: dict[str, Quote] = {}
+        for url in NSE_BULK_VARIATION_URLS:
             r = self.session.get(url, expect_json=True)
             if r is None:
-                # If NSE could not be reached even with ProxyScrape fallback, stop for this tick
                 if not out:
                     break
                 continue
             try:
-                data = r.json()
+                payload = r.json()
             except Exception:
                 continue
-            for item in data.get("data") or []:
-                q = self._quote_from_index_item(item, as_of)
+            # live-analysis-variations nests under category keys (e.g. NIFTY, allSec); volume-gainers uses "data"
+            items = []
+            if isinstance(payload.get("data"), list):
+                items.extend(payload["data"])
+            for val in payload.values():
+                if isinstance(val, dict) and isinstance(val.get("data"), list):
+                    items.extend(val["data"])
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                q = self._quote_from_flat_item(item, as_of)
                 if q and q.symbol in requested and q.symbol not in out:
                     out[q.symbol] = q
+        return out
 
-        missing = [s for s in unique_syms if s not in out]
-        if missing and self.max_single_quote_fallbacks > 0 and (out or len(unique_syms) <= 10):
-            to_fetch = missing[: self.max_single_quote_fallbacks]
-            with ThreadPoolExecutor(max_workers=5) as pool:
-                futures = {pool.submit(self._fetch_single_quote, sym, as_of): sym for sym in to_fetch}
-                for fut in as_completed(futures):
-                    q = fut.result()
-                    if q and q.ltp is not None:
-                        out[q.symbol] = q
+    # --- Live quotes (NSE India only, ProxyScrape fallback on block) ----------------------------
+    def fetch_quotes(self, symbols: list[str], as_of: datetime) -> dict[str, Quote]:
+        """Fetch live quotes exclusively from NSE India (with ProxyScrape fallback on block)."""
+        unique_syms = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))
+        requested = set(unique_syms)
+        if not requested:
+            return {}
 
-        log.info("NSE Live: fetched %d live quotes out of %d requested symbols", len(out), len(unique_syms))
+        # 1. Fast bulk movers/volume-gainers from NSE
+        fresh: dict[str, Quote] = self._fetch_bulk_variations(requested, as_of)
+
+        # 2. Fetch rolling batch via NextApi GetQuoteApi so every scan stays fast (<5s)
+        n = len(unique_syms)
+        if n <= self.batch_size:
+            batch = unique_syms
+        else:
+            with self._cache_lock:
+                start = self._batch_cursor % n
+                end = start + self.batch_size
+                if end <= n:
+                    batch = unique_syms[start:end]
+                else:
+                    batch = unique_syms[start:] + unique_syms[: end - n]
+                self._batch_cursor = end % n
+
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            futures = {pool.submit(self._fetch_single_quote, sym, as_of): sym for sym in batch}
+            for fut in as_completed(futures):
+                q = fut.result()
+                if q and q.ltp is not None:
+                    fresh[q.symbol] = q
+
+        with self._cache_lock:
+            self._quote_cache.update(fresh)
+            out = {sym: self._quote_cache[sym] for sym in unique_syms if sym in self._quote_cache}
+
+        log.info(
+            "NSE Live: updated %d quotes this tick (cached %d / %d requested)",
+            len(fresh),
+            len(out),
+            len(unique_syms),
+        )
         return out

@@ -16,6 +16,11 @@ from urllib.parse import urlparse
 
 import httpx
 
+try:
+    from curl_cffi import requests as _cffi_requests
+except ImportError:  # pragma: no cover
+    _cffi_requests = None
+
 log = logging.getLogger(__name__)
 
 DEFAULT_UA = (
@@ -195,12 +200,19 @@ class NseSessionManager:
         self._active_proxy: Optional[str] = None
         self._proxy_warmed: bool = False
 
-    def _make_client(self, proxy_url: Optional[str] = None) -> httpx.Client:
+    def _make_client(self, proxy_url: Optional[str] = None):
         if self._client_factory is not None:
             return self._client_factory(proxy_url)
+        req_timeout = self.proxy_timeout if proxy_url else self.timeout
+        if _cffi_requests is not None:
+            sess = _cffi_requests.Session(impersonate="chrome", timeout=req_timeout)
+            sess.headers.update(NSE_HEADERS)
+            if proxy_url:
+                sess.proxies = {"http": proxy_url, "https": proxy_url}
+            return sess
         kwargs: dict = {
             "headers": NSE_HEADERS,
-            "timeout": self.proxy_timeout if proxy_url else self.timeout,
+            "timeout": req_timeout,
             "follow_redirects": True,
         }
         if proxy_url:
@@ -234,17 +246,17 @@ class NseSessionManager:
 
     def _try_request(
         self,
-        client: httpx.Client,
+        client,
         url: str,
         expect_json: bool,
         warm_before: bool = False,
-    ) -> tuple[Optional[httpx.Response], bool]:
+    ) -> tuple[Optional[object], bool]:
         """Return (response_or_None, was_not_found_404)."""
         if warm_before:
             self._warm_nse_cookies(client)
         try:
             resp = client.get(url, headers=NSE_HEADERS)
-        except httpx.HTTPError as e:
+        except Exception as e:
             log.debug("NSE HTTP error for %s: %s", url, e)
             return None, False
         if resp.status_code == 404:

@@ -98,44 +98,54 @@ def test_nse_live_provider_fetch_quotes_from_nse_only():
     as_of = datetime(2026, 12, 1, 11, 15, 0, tzinfo=IST)
 
     def handler(url):
-        if "index=NIFTY%20500" in url:
+        if "live-analysis-volume-gainers" in url:
             return _FakeResponse(
                 200,
                 "{}",
                 {
                     "data": [
-                        {"symbol": "NIFTY 500", "lastPrice": 22000.0},
                         {
                             "symbol": "RELIANCE",
-                            "lastPrice": 1310.5,
-                            "previousClose": 1290.0,
-                            "totalTradedVolume": 4500000,
-                            "open": 1295.0,
-                            "dayHigh": 1315.0,
-                            "dayLow": 1292.0,
-                            "change": 20.5,
-                            "pChange": 1.59,
-                            "lastUpdateTime": "01-Dec-2026 11:14:30",
-                        },
+                            "ltp": 1310.5,
+                            "prev_price": 1290.0,
+                            "trade_quantity": 4500000,
+                            "open_price": 1295.0,
+                            "high_price": 1315.0,
+                            "low_price": 1292.0,
+                            "perChange": 1.59,
+                        }
                     ]
                 },
             )
-        if "quote-equity?symbol=SMALLCAP" in url:
+        if "GetQuoteApi" in url and "symbol=SMALLCAP" in url:
             return _FakeResponse(
                 200,
                 "{}",
                 {
-                    "priceInfo": {
-                        "lastPrice": 250.25,
-                        "previousClose": 245.0,
-                        "open": 246.0,
-                        "vwap": 248.5,
-                        "change": 5.25,
-                        "pChange": 2.14,
-                        "intraDayHighLow": {"min": 245.5, "max": 251.0},
-                    },
-                    "preOpenMarket": {"totalTradedVolume": 120000},
-                    "metadata": {"lastUpdateTime": "01-Dec-2026 11:14:00"},
+                    "equityResponse": [
+                        {
+                            "metaData": {
+                                "symbol": "SMALLCAP",
+                                "open": 246.0,
+                                "dayHigh": 251.0,
+                                "dayLow": 245.5,
+                                "previousClose": 245.0,
+                                "averagePrice": 248.5,
+                                "change": 5.25,
+                                "pChange": 2.14,
+                            },
+                            "tradeInfo": {
+                                "lastPrice": 250.25,
+                                "totalTradedVolume": 120000,
+                                "totalMarketCap": 5000000000,
+                            },
+                            "orderBook": {
+                                "totalBuyQuantity": 15000,
+                                "totalSellQuantity": 12000,
+                            },
+                            "lastUpdateTime": "01-Dec-2026 11:14:00",
+                        }
+                    ]
                 },
             )
         return _FakeResponse(200, '{"data": []}', {"data": []})
@@ -152,12 +162,13 @@ def test_nse_live_provider_fetch_quotes_from_nse_only():
     assert rel.ltp == 1310.5
     assert rel.volume == 4500000.0
     assert rel.prev_close == 1290.0
-    assert rel.quote_time == datetime(2026, 12, 1, 11, 14, 30, tzinfo=IST)
 
     sc = quotes["SMALLCAP"]
     assert sc.ltp == 250.25
     assert sc.vwap == 248.5
     assert sc.volume == 120000.0
+    assert sc.buy_quantity == 15000.0
+    assert sc.quote_time == datetime(2026, 12, 1, 11, 14, 0, tzinfo=IST)
 
 
 def test_nse_live_provider_universe_and_reference():
